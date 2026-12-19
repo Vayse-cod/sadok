@@ -27,6 +27,11 @@ class GardenService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        try {
+            ReminderNotifier.ensureChannel(this)
+        } catch (e: Exception) {
+            Log.w(TAG, "Канал напоминаний: ${e.message}")
+        }
         val notification = buildNotification("Запуск сервера полива…")
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

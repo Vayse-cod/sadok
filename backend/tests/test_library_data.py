@@ -3,23 +3,45 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from app.library import GROUP_IDS, PlantLibrary
 
+ROOT = Path(__file__).resolve().parents[2]
 PLANTS_DIR = Path(__file__).resolve().parents[1] / "app" / "data" / "plants"
+ANDROID_WEB_DIR = ROOT / "android" / "app" / "src" / "main" / "assets" / "web"
+PHOTO_RE = re.compile(r"img/diseases/[a-z0-9_]+\.(jpg|jpeg|png|webp)")
 
 EXPECTED = {
-    "fruit_trees": {"apple", "pear", "cherry", "plum", "apricot", "peach"},
-    "berry_plants": {"blackcurrant", "redcurrant", "gooseberry", "raspberry", "blackberry", "honeysuckle",
-                     "blueberry", "strawberry"},
-    "vines": {"grapes", "clematis", "actinidia"},
-    "vegetables": {"tomato", "cucumber", "pepper", "eggplant", "zucchini", "potato", "carrot", "beet",
-                   "cabbage", "onion", "garlic", "peas"},
-    "herbs": {"dill", "parsley", "basil", "mint", "thyme", "cilantro", "lettuce"},
-    "ornamental_shrubs": {"rose", "hydrangea", "lilac", "spirea", "forsythia", "barberry", "rhododendron", "thuja"},
-    "perennials": {"peony", "phlox", "iris", "hosta", "daylily", "astilbe", "echinacea", "lavender"},
-    "annuals": {"petunia", "marigolds", "zinnia", "calendula", "nasturtium", "pelargonium"},
+    "fruit_trees": {
+        "apple", "pear", "cherry", "plum", "apricot", "peach", "quince", "cherry_plum",
+        "sweet_cherry", "walnut", "hazelnut", "sea_buckthorn", "viburnum", "dogwood"},
+    "berry_plants": {
+        "blackcurrant", "redcurrant", "gooseberry", "raspberry", "blackberry", "honeysuckle",
+        "blueberry", "strawberry", "aronia", "elderberry", "gumi", "yoshta", "cranberry"},
+    "vines": {
+        "grapes", "clematis", "actinidia", "schisandra", "virginia_creeper", "campsis",
+        "wisteria", "ivy"},
+    "vegetables": {
+        "tomato", "cucumber", "pepper", "eggplant", "zucchini", "potato", "carrot", "beet",
+        "cabbage", "onion", "garlic", "peas", "pumpkin", "beans", "radish", "turnip", "daikon",
+        "leek", "celery", "broccoli", "cauliflower", "corn", "asparagus", "rhubarb"},
+    "herbs": {
+        "dill", "parsley", "basil", "mint", "thyme", "cilantro", "lettuce", "oregano", "sage",
+        "rosemary", "tarragon", "lovage", "chamomile"},
+    "ornamental_shrubs": {
+        "rose", "hydrangea", "lilac", "spirea", "forsythia", "barberry", "rhododendron",
+        "thuja", "juniper", "boxwood", "weigela", "deutzia", "mock_orange", "cotoneaster",
+        "hawthorn", "magnolia", "derain", "physocarpus"},
+    "perennials": {
+        "peony", "phlox", "iris", "hosta", "daylily", "astilbe", "echinacea", "lavender",
+        "chrysanthemum", "rudbeckia", "primula", "lily", "tulip", "delphinium", "lupin",
+        "heuchera"},
+    "annuals": {
+        "petunia", "marigolds", "zinnia", "calendula", "nasturtium", "pelargonium",
+        "sunflower", "sweet_pea", "lobelia", "begonia", "alyssum", "cosmos"},
 }
 TOTAL = sum(len(v) for v in EXPECTED.values())
 BAD_WORDS = ("lorem", "todo", "tbd", "заглушка", "пример текста")
@@ -35,7 +57,7 @@ def _months(v):
 
 def test_library_loads_without_errors(library):
     assert library.errors == []
-    assert len(library.plants) == TOTAL == 58
+    assert len(library.plants) == TOTAL == 118
     for group, ids in EXPECTED.items():
         actual = {pid for pid, p in library.plants.items() if p["group"] == group}
         assert actual == ids, f"группа {group}: {sorted(actual ^ ids)}"
@@ -122,6 +144,19 @@ def test_every_plant_is_complete_and_consistent(library):
                 prevention = it.get("prevention")
                 if not isinstance(prevention, list) or len(prevention) < 2 or not all(_str(t, 10) for t in prevention):
                     err(f"{section}[{i}] {name}: prevention")
+                if "photo" in it and it["photo"] is not None:
+                    photo = it["photo"]
+                    if not isinstance(photo, str) or not PHOTO_RE.fullmatch(photo):
+                        err(f"{section}[{i}] {name}: photo должен быть img/diseases/<name>.(jpg|jpeg|png|webp)")
+                    else:
+                        if not (ROOT / "frontend" / photo).is_file():
+                            err(f"{section}[{i}] {name}: нет файла frontend/{photo}")
+                        if not (ANDROID_WEB_DIR / photo).is_file():
+                            err(f"{section}[{i}] {name}: нет файла assets/web/{photo} в Android")
+                if "credit" in it and it["credit"] is not None:
+                    credit = it["credit"]
+                    if not isinstance(credit, str) or not credit.strip():
+                        err(f"{section}[{i}] {name}: credit должен быть непустой строкой")
 
         good = p.get("companions_good") or []
         bad = p.get("companions_bad")
@@ -181,3 +216,17 @@ def test_search_supports_multiple_words_and_latin(library):
     assert "apple" in {p["id"] for p in library.list_plants(q="Malus domestica")}
     assert library.list_plants(q="") and library.list_plants(group="herbs")
     assert all(p["group"] == "herbs" for p in library.list_plants(group="herbs"))
+
+
+def test_android_assets_are_in_sync():
+    """Android-ассеты (сжатые группы растений + зеркало frontend) совпадают с исходниками."""
+    script = ROOT / "scripts" / "sync_assets.py"
+    assert script.is_file(), f"нет скрипта {script}"
+    proc = subprocess.run(
+        [sys.executable, str(script), "--check"],
+        cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+    assert proc.returncode == 0, (
+        "Android-ассеты не синхронизированы — запустите scripts/sync_assets.py\n"
+        + proc.stdout + proc.stderr
+    )

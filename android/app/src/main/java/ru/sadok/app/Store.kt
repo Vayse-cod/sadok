@@ -13,7 +13,7 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /** SQLite-хранилище приложения (порт схемы backend/app/db.py). */
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
     }
@@ -64,9 +64,23 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok
         db.execSQL("CREATE TABLE weather_cache (key TEXT PRIMARY KEY, location_json TEXT NOT NULL, fetched_at TEXT NOT NULL, expires_at TEXT NOT NULL, payload TEXT NOT NULL)")
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, level TEXT NOT NULL DEFAULT 'info', category TEXT NOT NULL DEFAULT 'system', message TEXT NOT NULL, ref TEXT)")
         db.execSQL("CREATE INDEX idx_events_ts ON events(ts)")
+        createRemindersSchema(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createRemindersSchema(db) // идемпотентно, без потери данных
+    }
+
+    private fun createRemindersSchema(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS reminders (key TEXT PRIMARY KEY, kind TEXT NOT NULL, rule TEXT, target TEXT,
+               plant_ids TEXT NOT NULL DEFAULT '[]', zone_id INTEGER, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+               local_date TEXT NOT NULL, notify_at TEXT NOT NULL, hour_notify_at TEXT NOT NULL, deadline_at TEXT NOT NULL,
+               status TEXT NOT NULL DEFAULT 'pending', notified_first_at TEXT, notified_hour_at TEXT, notified_overdue_at TEXT,
+               completed_at TEXT, created_at TEXT NOT NULL)"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_reminders_date_status ON reminders(local_date, status)")
+    }
 }
 
 private fun Cursor.col(name: String): Int = getColumnIndexOrThrow(name)
@@ -181,6 +195,15 @@ class Store(context: Context, private val gson: Gson) {
             put("last_seen_at", lastSeenIso); put("last_ip", ip)
             if (firmware.isNotBlank()) put("firmware", firmware)
             put("state", stateJson)
+        }
+        db.update("devices", cv, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Отметка «устройство на связи» по status-сообщению (state не трогаем). */
+    fun updateDeviceStatus(id: Int, lastSeenIso: String, ip: String?, firmware: String) {
+        val cv = ContentValues().apply {
+            put("last_seen_at", lastSeenIso); put("last_ip", ip)
+            if (firmware.isNotBlank()) put("firmware", firmware)
         }
         db.update("devices", cv, "id = ?", arrayOf(id.toString()))
     }
@@ -382,6 +405,16 @@ class Store(context: Context, private val gson: Gson) {
         val out = ArrayList<Command>()
         db.rawQuery(
             "SELECT * FROM commands WHERE device_id = ? AND (status = 'pending' OR (status = 'sent' AND type IN ('water_off','stop_all'))) ORDER BY created_at ASC, id ASC",
+            arrayOf(deviceId.toString()),
+        ).use { c -> while (c.moveToNext()) out.add(mapCommand(c)) }
+        return out
+    }
+
+    /** Отправленные, но не подтверждённые water_on (для ограниченного повтора в MQTT-ретрансляторе). */
+    fun sentWaterOnCommands(deviceId: Int): List<Command> {
+        val out = ArrayList<Command>()
+        db.rawQuery(
+            "SELECT * FROM commands WHERE device_id = ? AND type = 'water_on' AND status = 'sent' ORDER BY created_at ASC, id ASC",
             arrayOf(deviceId.toString()),
         ).use { c -> while (c.moveToNext()) out.add(mapCommand(c)) }
         return out
@@ -603,6 +636,150 @@ class Store(context: Context, private val gson: Gson) {
             put("expires_at", expiresAt); put("payload", payloadJson)
         }
         db.insertWithOnConflict("weather_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    // ---------- напоминания ----------
+    private fun mapReminder(c: Cursor): ReminderRow {
+        val pids: List<String> = try {
+            val el = parseJsonSafe(c.str("plant_ids"))
+            if (el.isJsonArray) el.asJsonArray.mapNotNull { if (it.isJsonPrimitive) it.asString else null } else emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return ReminderRow(
+            key = c.str("key"), kind = c.str("kind"), rule = c.strOrNull("rule"), target = c.strOrNull("target"),
+            plantIds = pids, zoneId = c.intOrNull("zone_id"), title = c.str("title"), body = c.str("body"),
+            localDate = c.str("local_date"), notifyAt = c.str("notify_at"), hourNotifyAt = c.str("hour_notify_at"),
+            deadlineAt = c.str("deadline_at"), status = c.str("status"),
+            notifiedFirstAt = c.strOrNull("notified_first_at"), notifiedHourAt = c.strOrNull("notified_hour_at"),
+            notifiedOverdueAt = c.strOrNull("notified_overdue_at"), completedAt = c.strOrNull("completed_at"),
+            createdAt = c.str("created_at"),
+        )
+    }
+
+    /** Вставка новой задачи; существующий ключ не пересоздаётся и не реактивируется. */
+    fun insertReminderIfAbsent(task: ReminderTask, createdAt: String): Boolean {
+        val cv = ContentValues().apply {
+            put("key", task.key); put("kind", task.kind); put("rule", task.rule); put("target", task.target)
+            put("plant_ids", gson.toJson(task.plantIds)); if (task.zoneId != null) put("zone_id", task.zoneId) else putNull("zone_id")
+            put("title", task.title); put("body", task.body); put("local_date", task.localDate)
+            put("notify_at", task.notifyAt.toString()); put("hour_notify_at", task.hourNotifyAt.toString())
+            put("deadline_at", task.deadlineAt.toString()); put("status", "pending"); put("created_at", createdAt)
+        }
+        return db.insertWithOnConflict("reminders", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    /** Отладочная вставка/замена строки (debug-сидер). */
+    fun upsertReminder(task: ReminderTask, createdAt: String): Boolean {
+        val cv = ContentValues().apply {
+            put("key", task.key); put("kind", task.kind); put("rule", task.rule); put("target", task.target)
+            put("plant_ids", gson.toJson(task.plantIds)); if (task.zoneId != null) put("zone_id", task.zoneId) else putNull("zone_id")
+            put("title", task.title); put("body", task.body); put("local_date", task.localDate)
+            put("notify_at", task.notifyAt.toString()); put("hour_notify_at", task.hourNotifyAt.toString())
+            put("deadline_at", task.deadlineAt.toString()); put("status", "pending"); put("created_at", createdAt)
+            putNull("notified_first_at"); putNull("notified_hour_at"); putNull("notified_overdue_at"); putNull("completed_at")
+        }
+        return db.insertWithOnConflict("reminders", null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L
+    }
+
+    fun listReminders(localDate: String): List<ReminderRow> {
+        val out = ArrayList<ReminderRow>()
+        db.rawQuery(
+            "SELECT * FROM reminders WHERE local_date = ? AND status != 'canceled' ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, deadline_at ASC, created_at ASC, key ASC",
+            arrayOf(localDate),
+        ).use { c ->
+            while (c.moveToNext()) out.add(mapReminder(c))
+        }
+        return out
+    }
+
+    /** Все строки с выставленным хотя бы одним флагом уведомления (для отмены при выключении напоминаний). */
+    fun listNotifiedReminderKeys(): List<String> {
+        val out = ArrayList<String>()
+        db.rawQuery(
+            "SELECT key FROM reminders WHERE notified_first_at IS NOT NULL OR notified_hour_at IS NOT NULL OR notified_overdue_at IS NOT NULL",
+            emptyArray(),
+        ).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        return out
+    }
+
+    fun getReminder(key: String): ReminderRow? {
+        db.rawQuery("SELECT * FROM reminders WHERE key = ?", arrayOf(key)).use { c ->
+            if (!c.moveToFirst()) return null
+            return mapReminder(c)
+        }
+    }
+
+    /** stage: "first" | "hour" | "overdue". Возвращает число изменённых строк. */
+    fun setReminderStage(key: String, stage: String, ts: String): Int {
+        val col = when (stage) {
+            "first" -> "notified_first_at"
+            "hour" -> "notified_hour_at"
+            "overdue" -> "notified_overdue_at"
+            else -> return 0
+        }
+        val cv = ContentValues().apply { put(col, ts) }
+        return db.update("reminders", cv, "key = ? AND status = 'pending'", arrayOf(key))
+    }
+
+    /** Первое уведомление не отправляли, но отправили «через час»: помечаем оба флага. */
+    fun setReminderNotifiedBoth(key: String, ts: String): Int {
+        val cv = ContentValues().apply { put("notified_first_at", ts); put("notified_hour_at", ts) }
+        return db.update("reminders", cv, "key = ? AND status = 'pending'", arrayOf(key))
+    }
+
+    fun completeReminder(key: String, ts: String): Int {
+        val cv = ContentValues().apply { put("status", "completed"); put("completed_at", ts) }
+        return db.update("reminders", cv, "key = ? AND status = 'pending'", arrayOf(key))
+    }
+
+    /** Вернуть в pending ранее отменённую и ни разу не отправленную задачу, если её ключ снова среди кандидатов. */
+    fun reopenReminderIfUnsent(key: String): Int {
+        val cv = ContentValues().apply { put("status", "pending") }
+        return db.update(
+            "reminders", cv,
+            "key = ? AND status = 'canceled' AND notified_first_at IS NULL AND notified_hour_at IS NULL AND notified_overdue_at IS NULL",
+            arrayOf(key),
+        )
+    }
+
+    /** Pending-задачи за прошлые локальные дни (для отмены уведомлений после полуночи). */
+    fun listPendingRemindersBefore(localDate: String): List<ReminderRow> {
+        val out = ArrayList<ReminderRow>()
+        db.rawQuery(
+            "SELECT * FROM reminders WHERE status = 'pending' AND local_date < ?",
+            arrayOf(localDate),
+        ).use { c ->
+            while (c.moveToNext()) out.add(mapReminder(c))
+        }
+        return out
+    }
+
+    /** Отмена только неотправленной pending-задачи (кандидат пропал). */
+    fun cancelReminderIfUnsent(key: String): Int {
+        val cv = ContentValues().apply { put("status", "canceled") }
+        return db.update(
+            "reminders", cv,
+            "key = ? AND status = 'pending' AND notified_first_at IS NULL AND notified_hour_at IS NULL AND notified_overdue_at IS NULL",
+            arrayOf(key),
+        )
+    }
+
+    fun listReminderKeysByPrefix(prefix: String): List<String> {
+        val out = ArrayList<String>()
+        db.rawQuery("SELECT key FROM reminders WHERE key LIKE ?", arrayOf(prefix + "%")).use { c ->
+            while (c.moveToNext()) out.add(c.getString(0))
+        }
+        return out
+    }
+
+    fun deleteRemindersByPrefix(prefix: String): Int = db.delete("reminders", "key LIKE ?", arrayOf(prefix + "%"))
+
+    fun cancelReminder(key: String): Int {
+        val cv = ContentValues().apply { put("status", "canceled") }
+        return db.update("reminders", cv, "key = ? AND status = 'pending'", arrayOf(key))
     }
 
     companion object {

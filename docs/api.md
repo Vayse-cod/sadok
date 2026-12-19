@@ -2,6 +2,8 @@
 
 Интерактивная документация OpenAPI: `http://<сервер>:8000/docs`. Ниже — сводка для интеграций и отладки.
 
+> **Версии.** Большинство маршрутов `/api/v1/*` и протокол `/api/device/*` одинаковы в Python-сервере и Android-приложении. Разделы в конце («MQTT-ретранслятор», «Напоминания», «Отладочные эндпоинты») относятся только к **Android-приложению** (в Python-версии этих маршрутов нет — 404); общий фронтенд скрывает соответствующие блоки, если они недоступны. В Android-сборке `/api/v1/library/plants` отдаёт 118 культур (8 групп, ленивая загрузка из `.jsonz` + `index.json`), а `/health` показывает `plants_in_library`, `library_errors`, `version`.
+
 Базовый URL: `http://<сервер>:8000`. Время — ISO-8601 UTC (`2026-06-15T03:30:00+00:00`).
 
 Публичные маршруты без авторизации: `GET /health` (`{ok, version, time}`), `/` (PWA), `/docs`, `/openapi.json`, `/manifest.webmanifest`, `/sw.js`, `/static/*`.
@@ -151,3 +153,36 @@
 - Все команды `water_on` имеют длительность ≤ `device_max_sec` и срок годности; контроллер дополнительно ограничивает `MAX_PULSE_SEC`, проверяет NTP-время и выключает реле сам.
 - Сервер закрывает «зависшие» события и шлёт `water_off`, если телеметрия показывает включённое реле после дедлайна + 15 секунд.
 - Устройство должно запускаться с выключенными реле, использовать нормально закрытые клапаны и закрывать всё при длительной потере связи.
+
+## MQTT-ретранслятор (только Android)
+
+Когда телефон и ESP32 в разных сетях, протокол `/api/device/*` переносится на MQTT-брокер (оба клиента подключаются к нему исходящим соединением; телефон не слушает входящие порты). Подробно — [`remote.md`](remote.md).
+
+- `hash16 = sha256(DEVICE_TOKEN)[:16]` (первый 16 hex-символов SHA-256); темы: `sadok/v1/<hash16>/telemetry`, `.../status`, `.../ack` (публикует ESP32), `sadok/v1/<hash16>/cmd` (публикует телефон). QoS 0, non-retained.
+- `telemetry` — JSON, идентичный телу `POST /api/device/telemetry`; `status` — `{"online":true,"fw":"…","ts":…}` (LWT `{"online":false}`); `ack` — `{"id":"<команда>","status":"done|failed","result":{…},"error":"…"}`; `cmd` — один объект команды, как элемент `commands[]` в `GET /api/device/commands` (`id`, `type`, `payload`, `expires_at`, `created_at`).
+- Управление (Android): `GET /api/v1/relay` →
+  ```json
+  {
+    "enabled": true, "host": "broker.example.com", "port": 8883, "tls": true,
+    "username": "sadok", "password_set": true, "client_id": "sadok-…",
+    "status": {"state": "connected", "last_error": null, "last_connected_at": "2026-12-19T15:00:00+00:00",
+               "devices_online": 1, "subscriptions": 3, "errors": 0}
+  }
+  ```
+  `state` ∈ `disabled | connecting | connected | reconnecting | error`. `PUT /api/v1/relay` принимает частичные поля `{enabled?, host?, port?, tls?, username?, password?, password_clear?}`; пустой/отсутствующий `password` не меняет сохранённый (очистка — `password_clear: true`). Пароль не возвращается и не логируется. Валидация: `host` 1–253 символа без пробелов, `://` и `/`; `port` 1–65535; при `enabled=true` нужен непустой `host`.
+
+## Напоминания о делах (только Android)
+
+- `GET /api/v1/reminders` (необязательный `?date=YYYY-MM-DD`, по умолчанию сегодня) → `{enabled, notifications_allowed, date, now, tasks:[…]}`. Перед отдачей выполняется синхронизация задач с текущими рекомендациями. Поля задачи: `key` (`"<kind>:<target>:<deadline UTC>"`), `kind` (`watering|treatment|feeding|pruning|cover`), `kind_label`, `rule`, `target` (`zone:<id>`/`plant:<id>`/`garden`), `title`, `body`, `plant_ids`, `plant_names`, `zone_id`, `zone_name`, `window_start` (= начало окна уведомления), `deadline_at` (конец окна), `hour_notify_at` (= `deadline_at − 60 мин`, но не раньше `window_start`), `status` (`pending|completed|canceled`), `done`, `completed_at`, `notified_first_at`, `notified_hour_at`, `overdue`, `remaining_sec`.
+- `POST /api/v1/reminders/complete` с телом `{"key": "…"}` → JSON задачи (или `404 {"detail":"Напоминание не найдено"}`). Идемпотентно: в одной транзакции создаются записи `care_log` (по одной на растение; для полива — одна запись зоны) и задача переводится в `completed`; уведомления отменяются. Повторный вызов возвращает уже завершённую задачу.
+- `PUT /api/v1/reminders/settings` `{"enabled": true|false}` → `{enabled, notifications_allowed}`; выключение отменяет показанные уведомления. Значение хранится в настройках (`reminders_enabled`, по умолчанию `true`).
+- `GET /api/v1/settings` содержит блок `"reminders": {"enabled": bool, "notifications_allowed": bool}` (`notifications_allowed` — разрешены ли уведомления приложению в Android).
+- Задачи создаются из карточек рекомендаций: полив зоны (кроме зон с активным автополивом: `watering.enabled && zone.auto_enabled && zone.device_id != null`), обработка (окно `findSprayWindow`), подкормка (06:00–21:00), обрезка (09:00–18:00), укрытие (18:00–20:00). Ключ стабилен и не зависит от порядка карточек; `INSERT OR IGNORE` — однажды созданная задача не пересоздаётся.
+
+## Отладочные эндпоинты (только debug-сборка Android)
+
+В release-сборке отвечают `404` (проверка `BuildConfig.DEBUG`):
+
+- `POST /api/v1/dev/seed-demo` `{"summer": true}` — демо-сад и фиксированное «летнее» время для скриншотов.
+- `POST /api/v1/reminders/_debug/seed` `{"title?": "…", "kind?": "watering", "notify_in_sec": 0, "deadline_in_sec": 3660}` — вставляет тестовое напоминание со смещениями в секундах от текущего момента (удобно проверить первое уведомление, «через час» при `deadline_in_sec: 1800` и просрочку при `notify_in_sec: -60, deadline_in_sec: -30`; положительный `deadline_in_sec` не может быть меньше `notify_in_sec + 1`).
+- `DELETE /api/v1/reminders/_debug/clear` — удаляет отладочные напоминания и отменяет их уведомления.

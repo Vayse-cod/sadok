@@ -21,6 +21,32 @@
 // Токен устройства из приложения: «Полив» → «Контроллеры» → «Добавить» (или «Новый токен»).
 #define DEVICE_TOKEN    "sdk_вставьте_токен_из_приложения"
 
+// ---------- Удалённое управление через MQTT (необязательно) ----------
+// Телефон и ESP32 могут быть в разных сетях (телефон в городе, ESP32 дома): оба сами
+// подключаются к одному MQTT-брокеру исходящим соединением, телефон сервером не является.
+// MQTT_HOST пуст → MQTT выключен, прошивка работает как раньше — только локальный HTTP-сервер.
+// Те же настройки (host, port, TLS, user, password) укажите в приложении:
+//   «Полив» → «Настройки» → «Удалённое управление (MQTT)».
+// Топики строятся автоматически из SHA-256(DEVICE_TOKEN): sadok/v1/<hash16>/telemetry|status|ack|cmd,
+// сам токен в топики и сообщения не попадает.
+#define MQTT_HOST       ""              // например "xxxx.s1.eu.hivemq.cloud" или IP своего Mosquitto (LAN)
+#define MQTT_PORT       8883            // 8883 — TLS (рекомендуется), 1883 — без шифрования (только локально)
+#define MQTT_TLS        1               // 1 — подключение по TLS с проверкой сертификата брокера
+// Корневой сертификат брокера в формате PEM (строка с \n внутри, как в примерах HiveMQ/EMQX/Mosquitto).
+// Обязателен при MQTT_TLS=1. Скопируйте блок BEGIN CERTIFICATE ... END CERTIFICATE из документации брокера:
+// #define MQTT_ROOT_CA "-----BEGIN CERTIFICATE-----\n" \
+//                      "MII...\n" \
+//                      "-----END CERTIFICATE-----\n"
+#define MQTT_ROOT_CA    ""
+// 1 — отключить проверку сертификата (ТОЛЬКО для локальных тестов с self-signed брокером!).
+#define MQTT_INSECURE   0
+#define MQTT_USER       ""              // логин брокера (если брокер требует авторизацию)
+#define MQTT_PASSWORD   ""              // пароль брокера
+#define MQTT_TOPIC_PREFIX "sadok/v1"    // префикс топиков; должен совпадать с приложением
+#define MQTT_RECONNECT_MS      5000UL   // начальная пауза перед переподключением (растёт до 30 с)
+#define MQTT_STATUS_INTERVAL_MS 30000UL // как часто публиковать статус {"online":true}
+#define MQTT_BUFFER_SIZE       2048     // размер буфера PubSubClient (команда/телеметрия влезают целиком)
+
 // ---------- Каналы: реле (клапаны) и датчики влажности ----------
 // NUM_CHANNELS — сколько каналов используется (1..4 в этой прошивке).
 #define NUM_CHANNELS 4
@@ -58,7 +84,7 @@
 #define TELEMETRY_INTERVAL_MS 5000UL    // как часто отправлять показания датчиков
 #define COMMAND_POLL_MS       2000UL    // как часто опрашивать команды
 #define HTTP_TIMEOUT_MS       5000      // таймаут HTTP-запроса
-#define FW_VERSION            "sadik-esp32/1.0.0"
+#define FW_VERSION            "sadik-esp32/1.2.0"
 
 // NTP-серверы для проверки срока годности команд (UTC). Первый доступный.
 #define NTP_SERVER_1 "pool.ntp.org"

@@ -45,6 +45,10 @@ data class DiseasePest(
     val symptoms: String = "",
     val treatment: List<String> = emptyList(),
     val prevention: List<String> = emptyList(),
+    /** Путь к фото относительно корня frontend, например "img/diseases/apple_scab.jpg". */
+    val photo: String? = null,
+    /** Подпись автора фото, например "Фото: Author, CC BY-SA 4.0". */
+    val credit: String? = null,
 )
 
 data class Care(
@@ -308,6 +312,9 @@ data class Recommendation(
     val timeWindow: String?,
     val doneKind: String?,
     val date: String,
+    /** Срок выполнения (начало/конец окна) в ISO UTC для напоминаний; null — выводится из timeWindow. */
+    val dueStart: String? = null,
+    val dueEnd: String? = null,
 )
 
 data class ServerInfo(

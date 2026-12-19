@@ -69,6 +69,17 @@ function New-ReleaseBody {
 
 # 2. Сборка (если не -Actions)
 if (-not $Actions) {
+    # Синхронизация ассетов (frontend -> assets/web, JSON библиотеки -> .jsonz (gzip) + index.json)
+    $syncScript = Join-Path $root "scripts\sync_assets.py"
+    $venvPy = Join-Path $root ".venv\Scripts\python.exe"
+    if ((Test-Path $venvPy) -and (Test-Path $syncScript)) {
+        & $venvPy $syncScript
+        if ($LASTEXITCODE -ne 0) { throw "Синхронизация ассетов завершилась с ошибкой" }
+        & $venvPy $syncScript --check
+        if ($LASTEXITCODE -ne 0) { throw "Ассеты не в синхроне: scripts\sync_assets.py --check" }
+    } else {
+        Write-Host "Предупреждение: .venv или scripts\sync_assets.py не найдены — проверьте синхронность ассетов вручную."
+    }
     Push-Location (Join-Path $root "android")
     try {
         & .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain
@@ -94,17 +105,25 @@ if (-not $Actions) {
 }
 
 # 3. Коммит и тег
-git add -A
-$dirty = git status --porcelain
+# В PowerShell 5.1 предупреждения git в stderr (например, LF/CRLF) при ErrorActionPreference=Stop
+# превращаются в исключение, поэтому для native-команд переключаемся на Continue и проверяем LASTEXITCODE.
+$ErrorActionPreference = "Continue"
+& git add -A
+if ($LASTEXITCODE -ne 0) { throw "git add завершился с ошибкой" }
+$dirty = & git status --porcelain
 if ($dirty) {
-    git commit -q -m "Садок $Version — $Title"
+    & git commit -q -m "Садок $Version — $Title"
+    if ($LASTEXITCODE -ne 0) { throw "git commit завершился с ошибкой" }
 } else {
     Write-Host "Нет изменений для коммита — ставлю тег на текущий HEAD."
 }
-if (git tag --list $tag) { throw "Тег $tag уже существует" }
-git tag -a $tag -F $bodyFile
-git push origin HEAD
-git push origin $tag
+if (& git tag --list $tag) { throw "Тег $tag уже существует" }
+& git tag -a $tag -F $bodyFile
+if ($LASTEXITCODE -ne 0) { throw "git tag завершился с ошибкой" }
+& git push origin HEAD
+if ($LASTEXITCODE -ne 0) { throw "git push HEAD завершился с ошибкой" }
+& git push origin $tag
+if ($LASTEXITCODE -ne 0) { throw "git push тега завершился с ошибкой" }
 
 if ($Actions) {
     Write-Host "Тег $tag отправлен. Сборку и публикацию релиза выполнит GitHub Actions."

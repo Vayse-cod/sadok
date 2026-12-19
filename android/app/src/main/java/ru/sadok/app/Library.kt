@@ -3,77 +3,141 @@ package ru.sadok.app
 import android.content.res.AssetManager
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import java.util.zip.GZIPInputStream
 
-/** Библиотека растений: загрузка JSON из assets/plants, группы, поиск, сводные карточки. */
+/**
+ * Библиотека растений: в init читается только лёгкий index.json из assets/plants,
+ * содержимое групп (<file>.jsonz, внутри gzip) загружается лениво и кэшируется (LRU на 2 группы).
+ */
 class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
 
-    val plants = LinkedHashMap<String, Plant>()
-    val errors = mutableListOf<String>()
+    private val lock = Any()
+    private val _errors = ArrayList<String>()
+    val errors: List<String> get() = synchronized(lock) { _errors.toList() }
 
-    init {
-        load()
+    private val files = HashMap<String, String>()
+    private val counts = HashMap<String, Int>()
+    private val plantGroup = HashMap<String, String>()
+    val totalCount: Int
+
+    private val cache = object : LinkedHashMap<String, Map<String, Plant>>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Map<String, Plant>>?): Boolean =
+            size > CACHE_SIZE
     }
 
-    private fun load() {
-        val files: List<String> = try {
-            assets.list("plants")?.sorted() ?: emptyList()
+    init {
+        var total = 0
+        try {
+            val text = assets.open("plants/index.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JsonParser.parseString(text).asJsonObject
+            val filesObj = root.getAsJsonObject("files")
+            if (filesObj != null) {
+                for ((k, v) in filesObj.entrySet()) {
+                    if (v.isJsonPrimitive) files[k] = v.asString
+                }
+            }
+            val countsObj = root.getAsJsonObject("counts")
+            if (countsObj != null) {
+                for ((k, v) in countsObj.entrySet()) {
+                    if (v.isJsonPrimitive) counts[k] = v.asInt
+                }
+            }
+            val pgObj = root.getAsJsonObject("plant_group")
+            if (pgObj != null) {
+                for ((k, v) in pgObj.entrySet()) {
+                    if (v.isJsonPrimitive) plantGroup[k] = v.asString
+                }
+            }
+            val totalEl = root.get("total")
+            total = if (totalEl != null && totalEl.isJsonPrimitive) totalEl.asInt else plantGroup.size
+            val errArr = root.getAsJsonArray("errors")
+            if (errArr != null) {
+                for (el in errArr) {
+                    if (el != null && el.isJsonPrimitive) _errors.add("index.json: ${el.asString}")
+                }
+            }
         } catch (e: Exception) {
-            errors.add("assets/plants: ${e.message}")
-            emptyList()
+            _errors.add("assets/plants/index.json: ${e.message}")
+            total = 0
         }
-        for (file in files) {
-            if (!file.endsWith(".json")) continue
+        totalCount = total
+    }
+
+    /** Загрузка группы из кэша или assets (вызывается под lock). */
+    private fun loadGroupLocked(group: String): Map<String, Plant> {
+        cache[group]?.let { return it }
+        val file = files[group]
+        val loaded: Map<String, Plant> = if (file == null) {
+            _errors.add("$group: файл группы не указан в index.json")
+            emptyMap()
+        } else {
             try {
-                val text = assets.open("plants/$file").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val text = GZIPInputStream(assets.open("plants/$file")).bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val arr = JsonParser.parseString(text).asJsonArray
+                val map = LinkedHashMap<String, Plant>()
                 for (el in arr) {
                     val p = gson.fromJson(el, Plant::class.java)
                     if (p.id.isBlank() || p.group !in GROUP_IDS) {
-                        errors.add("$file: некорректное растение ${p.id}")
+                        _errors.add("$file: некорректное растение ${p.id}")
                         continue
                     }
-                    if (plants.containsKey(p.id)) {
-                        errors.add("$file: дублирующийся id ${p.id}")
+                    if (map.containsKey(p.id) || (plantGroup[p.id] != null && plantGroup[p.id] != p.group)) {
+                        _errors.add("$file: дублирующийся id ${p.id}")
                         continue
                     }
-                    plants[p.id] = p
+                    map[p.id] = p
                 }
+                map
             } catch (e: Exception) {
-                errors.add("$file: ${e.message}")
+                _errors.add("$file: ${e.message}")
+                emptyMap()
             }
         }
+        cache[group] = loaded
+        return loaded
     }
 
-    fun get(id: String): Plant? = plants[id]
+    fun get(id: String): Plant? = synchronized(lock) {
+        val group = plantGroup[id] ?: return null
+        loadGroupLocked(group)[id]
+    }
 
-    fun groups(): List<GroupInfo> {
-        val counts = HashMap<String, Int>()
-        for (p in plants.values) counts[p.group] = (counts[p.group] ?: 0) + 1
-        return GROUPS.map { g -> GroupInfo(g.id, g.name, g.icon, g.description, counts[g.id] ?: 0) }
+    fun groups(): List<GroupInfo> = synchronized(lock) {
+        GROUPS.map { g -> GroupInfo(g.id, g.name, g.icon, g.description, counts[g.id] ?: 0) }
     }
 
     fun listPlants(group: String? = null, query: String? = null): List<LibrarySummary> {
         val order = GROUPS.withIndex().associate { it.value.id to it.index }
         val q = query?.trim()?.lowercase().orEmpty()
         val words = if (q.isEmpty()) emptyList() else q.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val target = group?.trim()
+        val allGroups = target.isNullOrBlank() || target == "all"
+        val groupIds: List<String> = when {
+            allGroups -> GROUPS.map { it.id }
+            target != null && target in GROUP_IDS -> listOf(target)
+            else -> return emptyList()
+        }
         val result = ArrayList<LibrarySummary>()
-        for (p in plants.values) {
-            if (!group.isNullOrBlank() && p.group != group) continue
-            if (words.isNotEmpty()) {
-                val parts = ArrayList<String>()
-                parts += p.name
-                parts += p.latin
-                parts += p.summary
-                parts += p.tags.joinToString(" ")
-                parts += p.care.watering
-                for (d in p.diseases + p.pests) {
-                    parts += d.name
-                    parts += d.symptoms
+        for (gid in groupIds) {
+            val plants: List<Plant> = synchronized(lock) { loadGroupLocked(gid).values.toList() }
+            for (p in plants) {
+                if (!allGroups && p.group != target) continue
+                if (words.isNotEmpty()) {
+                    val parts = ArrayList<String>()
+                    parts += p.name
+                    parts += p.latin
+                    parts += p.summary
+                    parts += p.tags.joinToString(" ")
+                    parts += p.care.watering
+                    for (d in p.diseases + p.pests) {
+                        parts += d.name
+                        parts += d.symptoms
+                    }
+                    val haystack = parts.joinToString(" ").lowercase()
+                    if (!words.all { haystack.contains(it) }) continue
                 }
-                val haystack = parts.joinToString(" ").lowercase()
-                if (!words.all { haystack.contains(it) }) continue
+                result += summary(p)
             }
-            result += summary(p)
         }
         return result.sortedWith(compareBy({ order[it.group] ?: 99 }, { it.name }))
     }
@@ -92,7 +156,7 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
     }
 
     fun detail(id: String): Plant? {
-        val p = plants[id] ?: return null
+        val p = get(id) ?: return null
         val g = GROUPS.firstOrNull { it.id == p.group }
         return p.copy(
             groupName = g?.name ?: p.group,
@@ -102,6 +166,9 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
     }
 
     companion object {
+        /** Максимум одновременно удерживаемых групп в LRU-кэше. */
+        const val CACHE_SIZE: Int = 2
+
         data class GroupDef(val id: String, val name: String, val icon: String, val description: String)
 
         val GROUP_IDS: Set<String> = setOf(
@@ -125,20 +192,25 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
         /** Критическая температура для активной вегетации/цветения (весна–лето), °C. */
         val FROST_ACTIVE_C: Map<String, Double> = mapOf(
             "apple" to -4.0, "pear" to -3.0, "cherry" to -2.0, "plum" to -3.0, "apricot" to -1.0, "peach" to -1.0,
-            "blackcurrant" to -3.0, "redcurrant" to -3.0, "gooseberry" to -3.0, "raspberry" to -2.0,
-            "blackberry" to -2.0, "honeysuckle" to -4.0, "blueberry" to -3.0, "strawberry" to -1.0,
-            "grapes" to -2.0, "clematis" to -2.0, "actinidia" to -2.0,
-            "tomato" to 0.0, "cucumber" to 0.0, "pepper" to 1.0, "eggplant" to 1.0, "zucchini" to 0.0,
-            "potato" to -1.0, "carrot" to -3.0, "beet" to -2.0, "cabbage" to -3.0, "onion" to -3.0,
-            "garlic" to -4.0, "peas" to -2.0,
-            "dill" to -2.0, "parsley" to -3.0, "basil" to 2.0, "mint" to -3.0, "thyme" to -2.0,
-            "cilantro" to -2.0, "lettuce" to -2.0,
-            "rose" to -2.0, "hydrangea" to -1.0, "lilac" to -3.0, "spirea" to -3.0, "forsythia" to -3.0,
-            "barberry" to -4.0, "rhododendron" to -3.0, "thuja" to -4.0,
-            "peony" to -3.0, "phlox" to -3.0, "iris" to -3.0, "hosta" to -2.0, "daylily" to -3.0,
-            "astilbe" to -2.0, "echinacea" to -3.0, "lavender" to -3.0,
-            "petunia" to 2.0, "marigolds" to 1.0, "zinnia" to 1.0, "calendula" to -2.0, "nasturtium" to 1.0,
-            "pelargonium" to 2.0,
+            "blackcurrant" to -3.0, "redcurrant" to -3.0, "gooseberry" to -3.0, "raspberry" to -2.0, "blackberry" to -2.0, "honeysuckle" to -4.0,
+            "blueberry" to -3.0, "strawberry" to -1.0, "grapes" to -2.0, "clematis" to -2.0, "actinidia" to -2.0, "tomato" to 0.0,
+            "cucumber" to 0.0, "pepper" to 1.0, "eggplant" to 1.0, "zucchini" to 0.0, "potato" to -1.0, "carrot" to -3.0,
+            "beet" to -2.0, "cabbage" to -3.0, "onion" to -3.0, "garlic" to -4.0, "peas" to -2.0, "dill" to -2.0,
+            "parsley" to -3.0, "basil" to 2.0, "mint" to -3.0, "thyme" to -2.0, "cilantro" to -2.0, "lettuce" to -2.0,
+            "rose" to -2.0, "hydrangea" to -1.0, "lilac" to -3.0, "spirea" to -3.0, "forsythia" to -3.0, "barberry" to -4.0,
+            "rhododendron" to -3.0, "thuja" to -4.0, "peony" to -3.0, "phlox" to -3.0, "iris" to -3.0, "hosta" to -2.0,
+            "daylily" to -3.0, "astilbe" to -2.0, "echinacea" to -3.0, "lavender" to -3.0, "petunia" to 2.0, "marigolds" to 1.0,
+            "zinnia" to 1.0, "calendula" to -2.0, "nasturtium" to 1.0, "pelargonium" to 2.0, "quince" to -2.0, "cherry_plum" to -2.0,
+            "sweet_cherry" to -2.0, "walnut" to -2.0, "hazelnut" to -3.0, "sea_buckthorn" to -3.0, "viburnum" to -3.0, "dogwood" to -3.0,
+            "aronia" to -3.0, "elderberry" to -2.0, "gumi" to -3.0, "yoshta" to -3.0, "cranberry" to -2.0, "schisandra" to -2.0,
+            "virginia_creeper" to -3.0, "campsis" to -1.0, "wisteria" to -1.0, "ivy" to -1.0, "juniper" to -4.0, "boxwood" to -2.0,
+            "weigela" to -2.0, "deutzia" to -2.0, "mock_orange" to -3.0, "cotoneaster" to -3.0, "hawthorn" to -3.0, "magnolia" to -1.0,
+            "derain" to -3.0, "physocarpus" to -4.0, "pumpkin" to 0.0, "beans" to 0.0, "radish" to -3.0, "turnip" to -3.0,
+            "daikon" to -3.0, "leek" to -3.0, "celery" to -1.0, "broccoli" to -2.0, "cauliflower" to -1.0, "corn" to 1.0,
+            "asparagus" to -3.0, "rhubarb" to -4.0, "oregano" to -3.0, "sage" to -3.0, "rosemary" to 0.0, "tarragon" to -3.0,
+            "lovage" to -3.0, "chamomile" to -3.0, "chrysanthemum" to -2.0, "rudbeckia" to -3.0, "primula" to -3.0, "lily" to -3.0,
+            "tulip" to -4.0, "delphinium" to -3.0, "lupin" to -4.0, "heuchera" to -3.0, "sunflower" to 0.0, "sweet_pea" to -1.0,
+            "lobelia" to 1.0, "begonia" to 1.0, "alyssum" to -1.0, "cosmos" to 0.0
         )
 
         val GROUP_FROST_DEFAULT_C: Map<String, Double> = mapOf(

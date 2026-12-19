@@ -58,6 +58,7 @@ class MainActivity : Activity() {
     private var dialogPositiveButton: Button? = null
     private var dialogNegativeButton: Button? = null
     private var dialogPolling = false
+    private var pendingOpenToday = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +100,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 hideProgress()
+                if (pendingOpenToday) openTodayTab()
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -115,10 +117,34 @@ class MainActivity : Activity() {
         root.addView(progress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         setContentView(root)
 
+        pendingOpenToday = intent?.getBooleanExtra(ReminderNotifier.EXTRA_OPEN_TODAY, false) == true
         requestNotificationPermissionIfNeeded()
         startGardenService()
         launchWebUi()
         checkUpdatesOnLaunch()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.getBooleanExtra(ReminderNotifier.EXTRA_OPEN_TODAY, false) == true) {
+            pendingOpenToday = true
+            openTodayTab()
+        }
+    }
+
+    /** Переключает WebView на вкладку «Сегодня» (переход из уведомления-напоминания); безопасно при любой ошибке. */
+    private fun openTodayTab() {
+        if (!::webView.isInitialized) return
+        pendingOpenToday = false
+        try {
+            webView.evaluateJavascript(
+                "(function(){try{if(typeof window.showTab==='function'){window.showTab('today');}}catch(e){}})();",
+                null,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Не удалось открыть вкладку «Сегодня»: ${e.message}")
+        }
     }
 
     private fun startGardenService() {

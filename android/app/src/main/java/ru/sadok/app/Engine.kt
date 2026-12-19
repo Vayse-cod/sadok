@@ -1,6 +1,7 @@
 package ru.sadok.app
 
 import android.content.Context
+import android.util.Log
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -33,6 +34,27 @@ class Engine(val context: Context) {
     @Volatile var lastTickSummary: JsonObject? = null
     @Volatile var server: HttpServer? = null
 
+    /** MQTT-ретранслятор (облачный транспорт для ESP32 вне домашней сети); создаётся лениво. */
+    @Volatile private var relayCtrl: RelayController? = null
+
+    fun relayController(): RelayController {
+        relayCtrl?.let { return it }
+        synchronized(lock) {
+            relayCtrl?.let { return it }
+            val c = RelayController(this)
+            relayCtrl = c
+            return c
+        }
+    }
+
+    init {
+        try {
+            relayController().ensureRunning()
+        } catch (e: Exception) {
+            Log.w(TAG, "Запуск MQTT-ретранслятора: ${e.message}")
+        }
+    }
+
     /** Часы приложения (в демо-режиме могут быть фиксированными). */
     @Volatile var clock: () -> Instant = { Instant.now() }
 
@@ -43,6 +65,7 @@ class Engine(val context: Context) {
         /** Версия приложения (из BuildConfig, задаётся в gradle.properties). */
         val VERSION: String get() = BuildConfig.VERSION_NAME
         const val WEATHER_TTL_SEC = 1800
+        private const val TAG = "SadokEngine"
     }
 
     fun now(): Instant = clock()
@@ -362,6 +385,15 @@ class Engine(val context: Context) {
             "decisions" to decisions,
         )
         lastTickSummary = summary
+        // Напоминания не должны ломать такт планировщика.
+        try {
+            syncReminders(now)
+        } catch (e: Exception) {
+            Log.w(TAG, "Синхронизация напоминаний: ${e.message}")
+        }
+        // MQTT-ретранслятор запускается из init/настройки PUT /api/v1/relay (не из такта:
+        // такт может выполняться в потоке MQTT-соединения, и перезапуск контроллера не должен
+        // пытаться join-ить собственный поток).
         summary
     }
 
@@ -489,7 +521,17 @@ class Engine(val context: Context) {
     //  Сводка для интерфейса
     // =========================================================================
 
-    fun adviceJson(now: Instant = now()): JsonObject {
+    /** Снимок входных данных и карточек рекомендаций на момент [now] (общий для /advice и напоминаний). */
+    private data class AdviceBuild(
+        val location: Location?,
+        val tz: String,
+        val cfg: WateringConfig,
+        val cards: List<Recommendation>,
+        val weatherRes: WeatherRepository.WeatherResult,
+        val weather: JsonObject?,
+    )
+
+    private fun buildAdvice(now: Instant): AdviceBuild {
         val location = store.getLocation()
         val tz = location?.timezone ?: "Europe/Moscow"
         val cfg = store.getConfig()
@@ -505,6 +547,16 @@ class Engine(val context: Context) {
             plants = plants, zones = zones, weather = weather, weatherError = weatherRes.error,
             now = now, tzName = tz, careLog = careLog, cfg = cfg, locationSet = location != null,
         )
+        return AdviceBuild(location, tz, cfg, cards, weatherRes, weather)
+    }
+
+    fun adviceJson(now: Instant = now()): JsonObject {
+        val snap = buildAdvice(now)
+        val location = snap.location
+        val tz = snap.tz
+        val cards = snap.cards
+        val weatherRes = snap.weatherRes
+        val weather = snap.weather
         var weatherOut: JsonElement? = null
         if (weather != null) {
             val slim = weather.deepCopy()
@@ -557,6 +609,177 @@ class Engine(val context: Context) {
             arr.add(o)
         }
         return arr
+    }
+
+    // =========================================================================
+    //  Напоминания о делах в саду
+    // =========================================================================
+
+    /** Настройка reminders_enabled (в settings KV, по умолчанию true). */
+    fun remindersEnabled(): Boolean =
+        (store.getSetting("reminders_enabled")?.trim()?.lowercase() ?: "true") != "false"
+
+    fun notificationsAllowed(): Boolean = ReminderNotifier.notificationsAllowed(context)
+
+    /**
+     * Синхронизирует таблицу reminders с актуальными рекомендациями и рассылает уведомления.
+     * Возвращает краткую сводку (для отладки/тестов).
+     */
+    fun syncReminders(now: Instant = now(), tzOverride: String? = null): JsonObject = synchronized(lock) {
+        val enabled = remindersEnabled()
+        val allowed = notificationsAllowed()
+        val tz = tzOverride ?: store.getLocation()?.timezone ?: "Europe/Moscow"
+        val today = ReminderRules.localDate(now, tz)
+        val nowIso = TimeUtil.iso(now)
+
+        val advice = buildAdvice(now)
+        val tasks = ReminderRules.build(advice.cards, store.listZones(), advice.cfg, now, tz)
+        val candidateKeys = tasks.map { it.key }.toSet()
+        // Незавершённые задачи прошлых дней больше не актуальны: снимаем уведомления и отменяем.
+        for (row in store.listPendingRemindersBefore(today)) {
+            ReminderNotifier.cancel(context, row.key)
+            store.cancelReminder(row.key)
+        }
+        // Кандидаты дня: существующий ключ не пересоздаётся (insert-or-ignore); если он был
+        // отменён до первой отправки (карточка временно пропадала), возвращаем в pending.
+        for (t in tasks) {
+            store.insertReminderIfAbsent(t, nowIso)
+            store.reopenReminderIfUnsent(t.key)
+        }
+        // Пропавшие кандидаты (включая уже отправленные): уведомление устарело — снимаем и отменяем,
+        // чтобы кнопка «Выполнено» на нём не создала повторную запись в care_log.
+        for (row in store.listReminders(today)) {
+            if (row.key.startsWith("debug:")) continue // отладочные задачи живут до дедлайна/очистки
+            if (row.pending && row.key !in candidateKeys) {
+                ReminderNotifier.cancel(context, row.key)
+                store.cancelReminder(row.key)
+            }
+        }
+
+        if (!enabled) {
+            // Выключено: снимаем все показанные уведомления, флаги не трогаем.
+            for (key in store.listNotifiedReminderKeys()) ReminderNotifier.cancel(context, key)
+            return jsonObjectOf(
+                "enabled" to false, "notifications_allowed" to allowed, "date" to today, "now" to nowIso,
+                "candidates" to tasks.size, "sent" to 0,
+            )
+        }
+        if (!allowed) {
+            // Уведомления запрещены системой: флаги этапов не выставляем, чтобы отправить позже.
+            return jsonObjectOf(
+                "enabled" to true, "notifications_allowed" to false, "date" to today, "now" to nowIso,
+                "candidates" to tasks.size, "sent" to 0,
+            )
+        }
+
+        var sent = 0
+        for (row in store.listReminders(today)) {
+            val task = try {
+                row.toTask()
+            } catch (e: Exception) {
+                continue
+            }
+            val stage = ReminderDispatch.stage(
+                task, row.status, row.notifiedFirstAt, row.notifiedHourAt, row.notifiedOverdueAt,
+                now, tz, enabled,
+            ) ?: continue
+            if (!ReminderNotifier.post(context, task, stage, tz)) continue
+            when (stage) {
+                ReminderStage.FIRST -> store.setReminderStage(row.key, "first", nowIso)
+                ReminderStage.HOUR ->
+                    if (row.notifiedFirstAt == null) store.setReminderNotifiedBoth(row.key, nowIso)
+                    else store.setReminderStage(row.key, "hour", nowIso)
+                ReminderStage.OVERDUE -> store.setReminderStage(row.key, "overdue", nowIso)
+            }
+            sent++
+        }
+        jsonObjectOf(
+            "enabled" to true, "notifications_allowed" to true, "date" to today, "now" to nowIso,
+            "candidates" to tasks.size, "sent" to sent,
+        )
+    }
+
+    /** Реакция на смену настройки напоминаний из API: сразу пересчитать и снять/показать уведомления. */
+    fun reminderSettingsChanged(now: Instant = now()) {
+        try {
+            syncReminders(now)
+        } catch (e: Exception) {
+            Log.w(TAG, "Смена настройки напоминаний: ${e.message}")
+        }
+    }
+
+    fun reminderJson(row: ReminderRow, now: Instant): JsonObject {
+        val kind = row.kind
+        val ids = JsonArray()
+        for (pid in row.plantIds) ids.add(pid)
+        val names = JsonArray()
+        for (pid in row.plantIds) names.add(library.get(pid)?.name ?: pid)
+        val notifyAt = try { Instant.parse(row.notifyAt) } catch (e: Exception) { now }
+        val deadline = try { Instant.parse(row.deadlineAt) } catch (e: Exception) { notifyAt }
+        val remaining = deadline.epochSecond - now.epochSecond
+        val overdue = row.pending && !now.isBefore(deadline)
+        return jsonObjectOf(
+            "key" to row.key, "kind" to kind, "kind_label" to ReminderRules.kindLabel(kind),
+            "rule" to (row.rule ?: ""), "target" to (row.target ?: ""),
+            "title" to row.title, "body" to row.body,
+            "plant_ids" to ids, "plant_names" to names,
+            "zone_id" to row.zoneId, "zone_name" to row.zoneId?.let { store.getZone(it)?.name },
+            "local_date" to row.localDate,
+            "window_start" to row.notifyAt, "notify_at" to row.notifyAt,
+            "hour_notify_at" to row.hourNotifyAt, "deadline_at" to row.deadlineAt,
+            "status" to row.status, "done" to row.done, "completed_at" to row.completedAt,
+            "notified_first_at" to row.notifiedFirstAt, "notified_hour_at" to row.notifiedHourAt,
+            "notified_overdue_at" to row.notifiedOverdueAt,
+            "overdue" to overdue, "remaining_sec" to remaining,
+        )
+    }
+
+    /**
+     * Отмечает напоминание выполненным: в одной транзакции пишет care_log (по строке на растение
+     * или одну без растения) и помечает задачу completed; затем снимает уведомления.
+     * Идемпотентно: повторный вызов возвращает задачу без новых записей.
+     */
+    fun completeReminder(key: String): JsonObject? = synchronized(lock) {
+        val now = now()
+        val nowIso = TimeUtil.iso(now)
+        val row = store.getReminder(key) ?: return null
+        if (row.status == "canceled") return null // устаревшее уведомление/отменённая задача — не пишем care_log
+        if (row.pending) {
+            store.transaction {
+                val plantIds: List<String?> = if (row.plantIds.isEmpty()) listOf(null) else row.plantIds
+                for (pid in plantIds) {
+                    store.insertCare(
+                        row.kind, row.title, pid, row.zoneId, "", "Отмечено из напоминания", nowIso,
+                    )
+                }
+                store.completeReminder(key, nowIso)
+            }
+            try {
+                store.logEvent(nowIso, "care", "Напоминание выполнено: ${row.title}", ref = row.kind)
+            } catch (e: Exception) {
+                Log.w(TAG, "Журнал события напоминания: ${e.message}")
+            }
+        }
+        ReminderNotifier.cancel(context, key)
+        val fresh = store.getReminder(key) ?: row
+        reminderJson(fresh, now)
+    }
+
+    /** GET /reminders: для сегодняшней даты сначала синхронизирует напоминания; для другой — только читает. */
+    fun remindersJson(now: Instant = now(), date: String? = null): JsonObject = synchronized(lock) {
+        val tz = store.getLocation()?.timezone ?: "Europe/Moscow"
+        val today = ReminderRules.localDate(now, tz)
+        val target = if (date.isNullOrBlank()) today else date.trim()
+        if (target == today) syncReminders(now, tz)
+        val arr = JsonArray()
+        for (r in store.listReminders(target)) arr.add(reminderJson(r, now))
+        jsonObjectOf(
+            "enabled" to remindersEnabled(),
+            "notifications_allowed" to notificationsAllowed(),
+            "date" to target,
+            "now" to TimeUtil.iso(now),
+            "tasks" to arr,
+        )
     }
 
     fun overviewJson(now: Instant = now()): JsonObject {

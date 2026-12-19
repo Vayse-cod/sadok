@@ -37,6 +37,11 @@
             android:name=".UpdateResultReceiver"
             android:exported="false" />
 
+        <!-- Кнопка «✓ Выполнено» в уведомлении-напоминании (явный broadcast только из приложения) -->
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
         <service
             android:name=".GardenService"
             android:exported="false"

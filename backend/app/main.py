@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             task = asyncio.create_task(irrigation.scheduler_loop(app))
         app.state.scheduler_task = task
         logger.info("Садок %s запущен: %s растений в библиотеке, БД %s", VERSION,
-                    len(app.state.library.plants), settings.db_path)
+                    app.state.library.total_count, settings.db_path)
         try:
             yield
         finally:
@@ -71,7 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "time": db.iso(now),
             "scheduler_enabled": settings.scheduler_enabled,
             "last_tick_at": last_tick.get("now") if isinstance(last_tick, dict) else None,
-            "plants_in_library": len(request.app.state.library.plants),
+            "plants_in_library": request.app.state.library.total_count,
             "library_errors": request.app.state.library.errors,
         }
 

@@ -301,6 +301,7 @@ object Rules {
             actions: List<String> = emptyList(), plantIds: List<String> = emptyList(),
             plantNames: List<String> = emptyList(), zoneId: Int? = null, zoneName: String? = null,
             timeWindow: String? = null, doneKind: String? = null,
+            dueStart: ZonedDateTime? = null, dueEnd: ZonedDateTime? = null,
         ) {
             cards.add(
                 Recommendation(
@@ -309,9 +310,12 @@ object Rules {
                     title = title, detail = detail, reason = reason, actions = actions,
                     plants = plantIds, plantNames = plantNames, zoneId = zoneId, zoneName = zoneName,
                     timeWindow = timeWindow, doneKind = doneKind, date = today.toString(),
+                    dueStart = dueStart?.toInstant()?.toString(), dueEnd = dueEnd?.toInstant()?.toString(),
                 )
             )
         }
+
+        fun localAt(hour: Int, minute: Int = 0): ZonedDateTime = today.atTime(hour, minute).atZone(zoneIdObj)
 
         // уникальные растения сада (по видам)
         val unique = LinkedHashMap<String, Plant>()
@@ -417,6 +421,9 @@ object Rules {
                     plantIds = affected.map { it.first.id }, plantNames = affected.map { it.first.name },
                     timeWindow = if (nowLocal.hour < 18) "$night 18:00–20:00" else "До наступления темноты",
                     doneKind = "cover",
+                    // Окно укрытия: 18:00–20:00; если вечер уже наступил — до 20:00, а после 20:00 даём час на укрытие.
+                    dueStart = if (nowLocal.isAfter(localAt(18))) nowLocal else localAt(18),
+                    dueEnd = if (nowLocal.isBefore(localAt(20))) localAt(20) else minOf(nowLocal.plusMinutes(60), localAt(23, 59)),
                 )
             }
         }
@@ -612,6 +619,7 @@ object Rules {
                             ),
                             plantIds = ids, plantNames = names,
                             timeWindow = window.label, doneKind = "treatment",
+                            dueStart = window.start, dueEnd = window.end,
                         )
                     } else {
                         add(
@@ -694,6 +702,7 @@ object Rules {
                             ),
                             plantIds = listOf(pid), plantNames = listOf(prof.name),
                             timeWindow = MORNING_OR_EVENING, doneKind = "feeding",
+                            dueStart = localAt(6), dueEnd = localAt(21),
                         )
                         feedingCardsFor.add(pid)
                         break
@@ -726,6 +735,7 @@ object Rules {
                         ),
                         plantIds = listOf(prof.id), plantNames = listOf(prof.name),
                         timeWindow = "В сухой день до 18:00", doneKind = "pruning",
+                        dueStart = localAt(9), dueEnd = localAt(18),
                     )
                     pruningCardsFor.add(prof.id)
                 }

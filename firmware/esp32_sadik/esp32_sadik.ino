@@ -9,8 +9,14 @@
 //     при зависании/потере Wi-Fi дольше WIFI_LOST_STOP_MS клапаны аварийно закрываются;
 //   • команды «dose» и любые неизвестные типы НИКОГДА не выполняются.
 //
-//  Требуется библиотека ArduinoJson 7.x (PlatformIO: bblanchon/ArduinoJson@^7.0.4).
+//  Требуются библиотеки ArduinoJson 7.x и PubSubClient 2.8+ (PlatformIO:
+//  bblanchon/ArduinoJson@^7.0.4, knolleary/PubSubClient@^2.8).
 //  Схема подключения и калибровка — в README.md рядом с этим файлом и в docs/hardware.md.
+//
+//  Удалённое управление (необязательно): если в config.h задан MQTT_HOST, контроллер
+//  сам подключается к MQTT-брокеру (исходящее соединение, рекомендуется TLS) и обменивается
+//  командами/телеметрией с телефоном через брокер. Локальный HTTP-сервер остаётся запасным
+//  вариантом (MQTT выключен, брокер недоступен или MQTT не настроен).
 // ============================================================================
 #include <WiFi.h>
 #include <HTTPClient.h>
@@ -22,6 +28,50 @@
 #ifndef FW_VERSION
 #define FW_VERSION "sadik-esp32/1.0.0"
 #endif
+
+// ---------------------------------------------------------------------------
+//  MQTT: значения по умолчанию для старых config.h без MQTT-настроек.
+//  MQTT_HOST пуст → MQTT выключен, прошивка работает как раньше (только HTTP).
+// ---------------------------------------------------------------------------
+#ifndef MQTT_HOST
+#define MQTT_HOST ""
+#endif
+#ifndef MQTT_PORT
+#define MQTT_PORT 8883
+#endif
+#ifndef MQTT_TLS
+#define MQTT_TLS 1
+#endif
+#ifndef MQTT_ROOT_CA
+#define MQTT_ROOT_CA ""
+#endif
+#ifndef MQTT_INSECURE
+#define MQTT_INSECURE 0
+#endif
+#ifndef MQTT_USER
+#define MQTT_USER ""
+#endif
+#ifndef MQTT_PASSWORD
+#define MQTT_PASSWORD ""
+#endif
+#ifndef MQTT_TOPIC_PREFIX
+#define MQTT_TOPIC_PREFIX "sadok/v1"
+#endif
+#ifndef MQTT_RECONNECT_MS
+#define MQTT_RECONNECT_MS 5000UL
+#endif
+#ifndef MQTT_STATUS_INTERVAL_MS
+#define MQTT_STATUS_INTERVAL_MS 30000UL
+#endif
+#ifndef MQTT_BUFFER_SIZE
+#define MQTT_BUFFER_SIZE 2048
+#endif
+
+#include <PubSubClient.h>
+#if MQTT_TLS
+#include <WiFiClientSecure.h>
+#endif
+#include <mbedtls/sha256.h>
 
 static const uint8_t RELAY_PINS[NUM_CHANNELS] = RELAY_PINS_CFG;
 static const uint8_t MOISTURE_PINS[NUM_CHANNELS] = MOISTURE_PINS_CFG;
@@ -230,9 +280,150 @@ static bool httpPostJson(const String& path, const String& body, String& out, in
 }
 
 // ---------------------------------------------------------------------------
+//  MQTT-ретранслятор (необязательный транспорт; MQTT_HOST пуст → только HTTP)
+// ---------------------------------------------------------------------------
+// Контроллер и телефон сами подключаются к брокеру исходящим соединением, поэтому могут
+// быть в разных сетях. Топики строятся из hash16 = первые 16 hex-символов SHA-256(DEVICE_TOKEN);
+// сам токен никогда не попадает в топики и payload'ы:
+//   sadok/v1/<hash16>/telemetry, /status, /ack  — публикует контроллер (QoS 0, без retain);
+//   sadok/v1/<hash16>/cmd                       — контроллер подписан (QoS 0).
+static bool mqttEnabled = false;
+static String mqttHash16;
+static String mqttTopicTelemetry;
+static String mqttTopicStatus;
+static String mqttTopicAck;
+static String mqttTopicCmd;
+static bool mqttWasConnected = false;
+static unsigned long mqttLastAttemptMs = 0;
+static unsigned long mqttBackoffMs = MQTT_RECONNECT_MS;
+static unsigned long mqttLastStatusMs = 0;
+static const char MQTT_WILL_PAYLOAD[] = "{\"online\":false}";
+static char mqttCmdBuf[1024];          // входящая команда (JSON) из MQTT-топика cmd
+static unsigned int mqttCmdLen = 0;
+static bool mqttCmdPending = false;    // callback только копит байты, разбор — в loop()
+
+#if MQTT_TLS
+static WiFiClientSecure mqttNet;
+#else
+static WiFiClient mqttNet;
+#endif
+static PubSubClient mqttClient(mqttNet);
+
+// hash16 = первые 8 байт SHA-256(DEVICE_TOKEN как UTF-8) в hex (нижний регистр).
+static String hash16ForToken(const char* token) {
+  unsigned char digest[32];
+  mbedtls_sha256_context ctx;
+  mbedtls_sha256_init(&ctx);
+  mbedtls_sha256_starts(&ctx, 0);   // 0 — SHA-256 (не SHA-224)
+  mbedtls_sha256_update(&ctx, (const unsigned char*)token, strlen(token));
+  mbedtls_sha256_finish(&ctx, digest);
+  mbedtls_sha256_free(&ctx);
+  static const char hexDigits[] = "0123456789abcdef";
+  String out;
+  out.reserve(16);
+  for (int i = 0; i < 8; i++) {
+    out += hexDigits[(digest[i] >> 4) & 0x0F];
+    out += hexDigits[digest[i] & 0x0F];
+  }
+  return out;
+}
+
+// Публикация QoS 0, без retain. false — MQTT не подключён или пакет не поместился в буфер.
+static bool publishMqtt(const String& topic, const String& payload) {
+  if (!mqttEnabled || !mqttClient.connected()) return false;
+  bool ok = mqttClient.publish(topic.c_str(), payload.c_str(), false);
+  if (!ok) Serial.printf("[mqtt] ошибка публикации в %s (%u байт)\n", topic.c_str(), (unsigned)payload.length());
+  return ok;
+}
+
+// Статус online: сразу после подключения к брокеру и периодически (MQTT_STATUS_INTERVAL_MS).
+// При нештатном обрыве брокер сам опубликует will {"online":false} в топик статуса.
+static bool publishMqttStatus() {
+  JsonDocument doc;
+  doc["online"] = true;
+  doc["fw"] = FW_VERSION;
+  doc["ts"] = (unsigned long)time(nullptr);
+  String body;
+  serializeJson(doc, body);
+  if (publishMqtt(mqttTopicStatus, body)) {
+    mqttLastStatusMs = millis();
+    return true;
+  }
+  return false;
+}
+
+// Callback PubSubClient: только копируем payload в статический буфер (с ограничением размера).
+// Разбор JSON и выполнение команды — в loop() (processMqttCommand), не внутри callback.
+static void mqttCallback(char* topic, uint8_t* payload, unsigned int length) {
+  if (strcmp(topic, mqttTopicCmd.c_str()) != 0) return;   // чужие топики игнорируем
+  if (mqttCmdPending) {
+    Serial.println("[mqtt] предыдущая команда ещё не обработана — новая отброшена");
+    return;
+  }
+  if (length == 0 || length >= sizeof(mqttCmdBuf)) {
+    Serial.printf("[mqtt] команда отклонена: недопустимый размер %u байт\n", (unsigned)length);
+    return;
+  }
+  memcpy(mqttCmdBuf, payload, length);
+  mqttCmdBuf[length] = '\0';
+  mqttCmdLen = length;
+  mqttCmdPending = true;
+}
+
+// Разовая настройка MQTT в setup(). Сетевой клиент (TLS) инициализируется только при заданном MQTT_HOST.
+static void setupMqtt() {
+  mqttEnabled = strlen(MQTT_HOST) > 0;
+  if (!mqttEnabled) {
+    Serial.println("[mqtt] выключен (MQTT_HOST пуст) — работа только через HTTP");
+    return;
+  }
+  mqttHash16 = hash16ForToken(DEVICE_TOKEN);
+  String prefix = String(MQTT_TOPIC_PREFIX);
+  while (prefix.endsWith("/")) prefix.remove(prefix.length() - 1);
+  String base = prefix + "/" + mqttHash16;
+  mqttTopicTelemetry = base + "/telemetry";
+  mqttTopicStatus = base + "/status";
+  mqttTopicAck = base + "/ack";
+  mqttTopicCmd = base + "/cmd";
+  Serial.printf("[mqtt] брокер %s:%d%s, hash16=%s\n", MQTT_HOST, (int)MQTT_PORT, MQTT_TLS ? " (TLS)" : "", mqttHash16.c_str());
+
+#if MQTT_TLS
+  if (strlen(MQTT_ROOT_CA) > 0) {
+    mqttNet.setCACert(MQTT_ROOT_CA);
+  } else if (MQTT_INSECURE) {
+    mqttNet.setInsecure();   // ТОЛЬКО для локальных тестов: проверка сертификата отключена
+    Serial.println("[mqtt] ВНИМАНИЕ: проверка сертификата брокера отключена (MQTT_INSECURE=1)");
+  } else {
+    Serial.println("[mqtt] ОШИБКА: MQTT_TLS=1, но MQTT_ROOT_CA пуст. Вставьте корневой сертификат брокера (PEM) в config.h (MQTT_INSECURE=1 — только для локальных тестов). MQTT отключён, остаётся HTTP.");
+    mqttEnabled = false;
+    return;
+  }
+#endif
+
+  // Ограничиваем сетевое ожидание: недоступный/зависший брокер не должен надолго
+  // блокировать loop() (автозакрытие клапанов, failsafe и HTTP-fallback).
+  mqttNet.setTimeout(5);                 // секунд: TCP-подключение и операции чтения/записи
+#if MQTT_TLS
+  mqttNet.setHandshakeTimeout(8);        // секунд: TLS-рукопожатие
+#endif
+
+  if (!mqttClient.setBufferSize(MQTT_BUFFER_SIZE)) {
+    Serial.println("[mqtt] не удалось выделить буфер MQTT — MQTT отключён, остаётся HTTP");
+    mqttEnabled = false;
+    return;
+  }
+  mqttClient.setKeepAlive(30);
+  mqttClient.setServer(MQTT_HOST, MQTT_PORT);
+  mqttClient.setCallback(mqttCallback);
+  mqttBackoffMs = MQTT_RECONNECT_MS;
+  mqttLastAttemptMs = millis() - MQTT_RECONNECT_MS;   // первая попытка — как только появится Wi-Fi
+}
+
+// ---------------------------------------------------------------------------
 //  Телеметрия
 // ---------------------------------------------------------------------------
-static void sendTelemetry() {
+// Собирает JSON телеметрии (общий для HTTP и MQTT; тело HTTP-запроса — те же байты, что и раньше).
+static String buildTelemetryJson() {
   JsonDocument doc;
   doc["fw"] = FW_VERSION;
   doc["seq"] = ++seq;
@@ -266,6 +457,20 @@ static void sendTelemetry() {
 
   String body;
   serializeJson(doc, body);
+  return body;
+}
+
+// Телеметрия: через MQTT, если он включён и подключён; иначе — HTTP POST, как раньше.
+static void sendTelemetry() {
+  String body = buildTelemetryJson();
+  if (mqttEnabled && mqttClient.connected()) {
+    if (publishMqtt(mqttTopicTelemetry, body)) {
+      failsafeFaultPending = false;
+    } else {
+      Serial.println("[telemetry] ошибка публикации MQTT");
+    }
+    return;
+  }
   String response;
   int code = 0;
   bool ok = httpPostJson("/api/device/telemetry", body, response, code);
@@ -279,9 +484,14 @@ static void sendTelemetry() {
 // ---------------------------------------------------------------------------
 //  Подтверждения и команды
 // ---------------------------------------------------------------------------
+// HTTP-тело подтверждения — как раньше: {"status":...,"result":{...}}.
+// В MQTT-топике ack нет id команды, поэтому MQTT-ack дополнительно несёт "id" и "error":
+// {"id":"...","status":"...","result":{...},"error":"..."}.
 static void sendAck(const String& id, const String& status, const String& error,
                     bool started = false, int channelIdx = -1, long durationSec = -1) {
+  bool viaMqtt = mqttEnabled && mqttClient.connected();
   JsonDocument doc;
+  if (viaMqtt) doc["id"] = id;
   doc["status"] = status;
   JsonObject result = doc["result"].to<JsonObject>();
   if (started) {
@@ -290,8 +500,13 @@ static void sendAck(const String& id, const String& status, const String& error,
     result["duration_sec"] = durationSec;
   }
   if (error.length() > 0) result["error"] = error;
+  if (viaMqtt) doc["error"] = error;
   String body;
   serializeJson(doc, body);
+  if (viaMqtt) {
+    if (!publishMqtt(mqttTopicAck, body)) Serial.printf("[ack] команда %s: ошибка публикации MQTT\n", id.c_str());
+    return;
+  }
   String response;
   int code = 0;
   bool ok = httpPostJson(String("/api/device/commands/") + id + "/ack", body, response, code);
@@ -375,6 +590,92 @@ static void pollCommands() {
   if (err) { Serial.printf("[poll] JSON error: %s\n", err.c_str()); return; }
   JsonArray cmds = doc["commands"].as<JsonArray>();
   for (JsonObject cmd : cmds) handleCommand(cmd);
+}
+
+// Разбор команды, принятой по MQTT (буфер заполнен mqttCallback внутри mqttClient.loop()).
+// Команда — один JSON-объект {id,type,payload,expires_at} (та же форма, что элемент
+// списка commands в HTTP GET /api/device/commands), обрабатывается общим handleCommand().
+static void processMqttCommand() {
+  if (!mqttCmdPending) return;
+  mqttCmdPending = false;
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, mqttCmdBuf, mqttCmdLen);
+  if (err) {
+    Serial.printf("[mqtt] команда отклонена: ошибка JSON (%s)\n", err.c_str());
+    return;
+  }
+  JsonObject cmd = doc.as<JsonObject>();
+  if (cmd.isNull()) {
+    Serial.println("[mqtt] команда отклонена: ожидался JSON-объект");
+    return;
+  }
+  handleCommand(cmd);
+}
+
+// Неблокирующее обслуживание MQTT в loop(): приём/отправка, статус, переподключение с backoff.
+// Пока MQTT не подключён (или выключен), команды по-прежнему забираются по HTTP (pollCommands).
+static void maintainMqtt() {
+  if (!mqttEnabled) return;
+  if (WiFi.status() != WL_CONNECTED) {
+    if (mqttClient.connected()) mqttClient.disconnect();
+    mqttWasConnected = false;
+    mqttCmdPending = false;   // недоставленную команду не выполняем после обрыва
+    return;
+  }
+
+  unsigned long now = millis();
+  if (mqttClient.connected()) {
+    mqttClient.loop();          // принять входящие пакеты (callback копирует команду в буфер)
+    processMqttCommand();       // выполнить команду уже вне callback
+    if (!mqttClient.connected()) {
+      // соединение оборвалось прямо во время loop() — переподключимся ниже на следующей итерации
+      mqttWasConnected = false;
+      mqttLastAttemptMs = now;
+      return;
+    }
+    if ((unsigned long)(now - mqttLastStatusMs) >= MQTT_STATUS_INTERVAL_MS) {
+      publishMqttStatus();
+      // Дешёвое самовосстановление подписки на команды (например, если брокер отклонил SUBSCRIBE по ACL).
+      mqttClient.subscribe(mqttTopicCmd.c_str(), 0);
+    }
+    return;
+  }
+
+  if (mqttWasConnected) {
+    mqttWasConnected = false;
+    Serial.println("[mqtt] соединение с брокером потеряно");
+  }
+  if ((unsigned long)(now - mqttLastAttemptMs) < mqttBackoffMs) return;   // ждём очередную попытку
+  mqttLastAttemptMs = now;
+  Serial.printf("[mqtt] подключение к %s:%d…\n", MQTT_HOST, (int)MQTT_PORT);
+
+  String clientId = String("sadok-esp32-") + mqttHash16;
+  const char* user = strlen(MQTT_USER) > 0 ? MQTT_USER : nullptr;
+  const char* pass = strlen(MQTT_PASSWORD) > 0 ? MQTT_PASSWORD : nullptr;
+  // LWT: при нештатном обрыве брокер опубликует {"online":false} в топик статуса (QoS 0, без retain).
+  bool ok = mqttClient.connect(clientId.c_str(), user, pass, mqttTopicStatus.c_str(), 0, false, MQTT_WILL_PAYLOAD);
+  if (ok) {
+    publishMqttStatus();
+    if (!mqttClient.subscribe(mqttTopicCmd.c_str(), 0)) {
+      // Без подписки на команды MQTT бесполезен (а HTTP-опрос был бы отключён) — переподключимся.
+      Serial.println("[mqtt] не удалось подписаться на топик команд — переподключение");
+      mqttClient.disconnect();
+      mqttWasConnected = false;
+      mqttBackoffMs = MQTT_RECONNECT_MS;
+      mqttLastAttemptMs = millis();
+      return;
+    }
+    mqttWasConnected = true;
+    mqttBackoffMs = MQTT_RECONNECT_MS;
+    Serial.println("[mqtt] подключено к брокеру");
+    // Телеметрию отправим при ближайшей возможности (сразу после подключения).
+    lastTelemetryMs = millis() - TELEMETRY_INTERVAL_MS;
+  } else {
+    int state = mqttClient.state();
+    mqttBackoffMs = mqttBackoffMs * 2UL;
+    if (mqttBackoffMs > 30000UL) mqttBackoffMs = 30000UL;
+    Serial.printf("[mqtt] не удалось подключиться (state=%d), следующая попытка через %lu мс\n", state, mqttBackoffMs);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -464,19 +765,14 @@ void setup() {
   digitalWrite(STATUS_LED_PIN, HIGH);
 #endif
   analogReadResolution(12);
-  // Диапазон АЦП 0–3,3 В. Имена констант различаются в Arduino-ESP32 2.x и 3.x.
-#if defined(ADC_11db)
+  // Диапазон АЦП 0–3,3 В (12 дБ): ADC_11db — enum-константа (не макрос), есть в Arduino-ESP32 2.x и 3.x.
   analogSetAttenuation(ADC_11db);
-#elif defined(ADC_ATTEN_DB_12)
-  analogSetAttenuation(ADC_ATTEN_DB_12);
-#elif defined(ADC_ATTEN_DB_11)
-  analogSetAttenuation(ADC_ATTEN_DB_11);
-#endif
 
   baseUrl = String(SERVER_BASE_URL);
   while (baseUrl.endsWith("/")) baseUrl.remove(baseUrl.length() - 1);
 
   startWifi();
+  setupMqtt();
   lastTelemetryMs = millis() - TELEMETRY_INTERVAL_MS;   // отправить телеметрию сразу после подключения
   lastPollMs = millis();
 }
@@ -484,14 +780,17 @@ void setup() {
 void loop() {
   serviceJobs();          // таймеры полива работают всегда, даже без Wi-Fi
   maintainWifi();
+  maintainMqtt();         // MQTT (если включён): неблокирующе, с переподключением и fallback на HTTP
 
   if (WiFi.status() == WL_CONNECTED) {
     unsigned long now = millis();
     if ((unsigned long)(now - lastTelemetryMs) >= TELEMETRY_INTERVAL_MS) {
       lastTelemetryMs = now;
-      sendTelemetry();
+      sendTelemetry();    // MQTT, если подключён, иначе HTTP
     }
-    if ((unsigned long)(now - lastPollMs) >= COMMAND_POLL_MS) {
+    // Команды: при подключённом MQTT приходят через callback; иначе — HTTP-опрос (запасной путь в LAN).
+    if (!(mqttEnabled && mqttClient.connected()) &&
+        (unsigned long)(now - lastPollMs) >= COMMAND_POLL_MS) {
       lastPollMs = now;
       pollCommands();
     }

@@ -136,6 +136,10 @@ fun Engine.settingsJson(now: Instant): JsonObject {
     return jsonObjectOf(
         "location" to loc?.let { gson.toJsonTree(it) },
         "watering" to gson.toJsonTree(store.getConfig()),
+        "reminders" to jsonObjectOf(
+            "enabled" to remindersEnabled(),
+            "notifications_allowed" to notificationsAllowed(),
+        ),
         "password_set" to false,
         "version" to Engine.VERSION,
         "now" to TimeUtil.iso(now),
@@ -191,7 +195,7 @@ private fun Engine.routeApi(m: String, path: String, query: Map<String, String>,
         return ok(
             jsonObjectOf(
                 "ok" to true, "version" to Engine.VERSION, "time" to TimeUtil.iso(now), "scheduler_enabled" to true,
-                "last_tick_at" to lastTickSummary?.str("now"), "plants_in_library" to library.plants.size,
+                "last_tick_at" to lastTickSummary?.str("now"), "plants_in_library" to library.totalCount,
                 "library_errors" to jsonArrayOfStrings(library.errors), "server" to serverInfoJson(),
             )
         )
@@ -440,6 +444,27 @@ private fun Engine.routeApi(m: String, path: String, query: Map<String, String>,
         }
     }
 
+    // ---------- удалённое управление через MQTT-ретранслятор ----------
+    if (path == "/api/v1/relay") {
+        val relay = relayController()
+        if (m == "GET") {
+            try {
+                relay.ensureRunning()
+            } catch (e: Exception) {
+                Log.w("SadokApi", "MQTT-ретранслятор: ${e.message}")
+            }
+            val cfg = RelaySettings.load(store)
+            return ok(RelaySettings.maskedJson(cfg).apply { add("status", relay.statusJson()) })
+        }
+        if (m == "PUT") {
+            val cur = RelaySettings.load(store)
+            val cfg = RelaySettings.applyPatch(store, cur, body)
+            synchronized(lock) { RelaySettings.save(store, cfg) }
+            relay.applyConfig(cfg)
+            return ok(RelaySettings.maskedJson(cfg).apply { add("status", relay.statusJson()) })
+        }
+    }
+
     // ---------- полив ----------
     if (m == "GET" && path == "/api/v1/watering/overview") return ok(overviewJson(now))
     if (m == "PUT" && path == "/api/v1/watering/config") {
@@ -484,6 +509,69 @@ private fun Engine.routeApi(m: String, path: String, query: Map<String, String>,
             m == "POST" && path == "/api/v1/update/install" -> ok(updateManager.installUpdate())
             else -> fail(404, "Метод API не найден: $m $path")
         }
+    }
+
+    // ---------- напоминания о делах в саду ----------
+    if (m == "GET" && path == "/api/v1/reminders") {
+        val date = (query["date"] ?: "").trim().ifBlank { null }
+        if (date != null) {
+            if (!Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(date)) bad("Дата должна быть в формате YYYY-MM-DD")
+            try {
+                LocalDate.parse(date)
+            } catch (e: Exception) {
+                bad("Некорректная дата")
+            }
+        }
+        return ok(remindersJson(now, date))
+    }
+    if (m == "POST" && path == "/api/v1/reminders/complete") {
+        val key = reqStr(body, "key", 1, 300, "Ключ напоминания")
+        val res = completeReminder(key) ?: return fail(404, "Напоминание не найдено")
+        return ok(res)
+    }
+    if (m == "PUT" && path == "/api/v1/reminders/settings") {
+        val enabled = body.bool("enabled") ?: bad("Укажите enabled")
+        store.setSetting("reminders_enabled", enabled.toString())
+        reminderSettingsChanged(now)
+        return ok(jsonObjectOf("enabled" to remindersEnabled(), "notifications_allowed" to notificationsAllowed()))
+    }
+
+    // ---------- отладочные напоминания (только debug-сборка) ----------
+    if (m == "POST" && path == "/api/v1/reminders/_debug/seed") {
+        if (!BuildConfig.DEBUG) return fail(404, "Метод API не найден: $m $path")
+        val allowedKinds = setOf("watering", "treatment", "feeding", "pruning", "cover")
+        val kind = (optStr(body, "kind", 30) ?: "watering").trim().lowercase()
+        if (kind !in allowedKinds) bad("Неизвестный вид напоминания: $kind")
+        val title = (optStr(body, "title", 200) ?: "").ifBlank {
+            "Проверка напоминания (${ReminderRules.kindLabel(kind).lowercase()})"
+        }
+        val bodyText = (optStr(body, "body", 500) ?: "").ifBlank { "Тестовое напоминание из отладочной команды." }
+        val notifyIn = (body.dbl("notify_in_sec") ?: 5.0).toLong().coerceIn(-86400L, 86400L)
+        val deadlineIn = (body.dbl("deadline_in_sec") ?: 3665.0).toLong().coerceIn(-86400L, 86400L)
+        val tz = store.getLocation()?.timezone ?: "Europe/Moscow"
+        val notifyAt = now.plusSeconds(notifyIn)
+        val deadlineAt = now.plusSeconds(maxOf(deadlineIn, notifyIn + 1))
+        val target = "test"
+        val key = "debug:$kind:$target:${deadlineAt.toString()}"
+        val task = ReminderTask(
+            key = key, kind = kind, rule = "debug", target = "debug:$target", plantIds = emptyList(), zoneId = null,
+            title = title, body = bodyText, localDate = ReminderRules.localDate(now, tz),
+            notifyAt = notifyAt, hourNotifyAt = ReminderRules.hourNotifyAt(notifyAt, deadlineAt), deadlineAt = deadlineAt,
+        )
+        store.upsertReminder(task, TimeUtil.iso(now))
+        try {
+            syncReminders(now, tz)
+        } catch (e: Exception) {
+            Log.w("SadokApi", "Отладочная синхронизация напоминаний: ${e.message}")
+        }
+        return ok(reminderJson(store.getReminder(key) ?: return fail(500, "Не удалось создать напоминание"), now))
+    }
+    if (m == "DELETE" && path == "/api/v1/reminders/_debug/clear") {
+        if (!BuildConfig.DEBUG) return fail(404, "Метод API не найден: $m $path")
+        val keys = store.listReminderKeysByPrefix("debug:")
+        for (k in keys) ReminderNotifier.cancel(context, k)
+        val removed = store.deleteRemindersByPrefix("debug:")
+        return ok(jsonObjectOf("removed" to removed))
     }
 
     // ---------- отладочный демо-режим (только debug-сборка) ----------

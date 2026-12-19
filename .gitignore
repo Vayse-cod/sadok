@@ -13,8 +13,8 @@ android/build/
 android/app/build/
 android/local.properties
 
-# данные и секреты
-data/
+# данные и секреты (игнорируем только рантайм-каталог data/ в корне; библиотека растений в backend/app/data отслеживается)
+/data/
 *.db
 *.db-journal
 *.db-wal

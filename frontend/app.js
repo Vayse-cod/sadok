@@ -214,6 +214,7 @@ const state = {
   rendered: false,
   advice: null,
   overview: null,
+  reminders: null,
   settings: null,
   devices: null,
   events: null,
@@ -235,6 +236,7 @@ const state = {
   nativeMode: false,
   server: null,
   serverUrl: null,
+  relay: null,
   update: null,
   updatePollTimer: null,
 };
@@ -298,10 +300,47 @@ function scheduleWaterPoll() {
 }
 
 function closeDetailDom() {
+  closePhotoLightbox();
   const d = $('#plant-detail');
   if (d) d.remove();
   state.plantDetail = null;
   state.plantDetailId = null;
+}
+
+/* Фото болезней и вредителей: допустимы только пути внутри img/diseases/. */
+const DISEASE_PHOTO_RE = /^img\/diseases\/[a-z0-9_]+\.(jpg|jpeg|png|webp)$/;
+
+function diseasePhotoHtml(d) {
+  const photo = typeof d.photo === 'string' ? d.photo.trim() : '';
+  if (!DISEASE_PHOTO_RE.test(photo)) return '';
+  const title = String(d.name || '');
+  const credit = typeof d.credit === 'string' ? d.credit.trim() : '';
+  return `<img class="disease-photo" loading="lazy" src="/static/${encodeURI(photo)}" alt="${esc(title)}" data-action="open-photo" data-photo="${esc(photo)}" data-title="${esc(title)}" data-credit="${esc(credit)}">`;
+}
+
+function closePhotoLightbox() {
+  const box = $('.photo-lightbox');
+  if (!box) return false;
+  box.remove();
+  return true;
+}
+
+function openPhotoLightbox(photo, title, credit) {
+  const path = typeof photo === 'string' ? photo.trim() : '';
+  if (!DISEASE_PHOTO_RE.test(path)) return;
+  closePhotoLightbox();
+  const safeTitle = String(title || 'Фото');
+  const safeCredit = String(credit || '').trim();
+  const box = document.createElement('div');
+  box.className = 'photo-lightbox';
+  box.dataset.action = 'close-photo';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', safeTitle);
+  box.innerHTML = `<button type="button" class="photo-lightbox-close" aria-label="Закрыть">✕</button>
+    <img src="/static/${encodeURI(path)}" alt="${esc(safeTitle)}">
+    <div class="photo-lightbox-caption"><span class="photo-title">${esc(safeTitle)}</span>${safeCredit ? `<span class="photo-credit">${esc(safeCredit)}</span>` : ''}</div>`;
+  document.body.appendChild(box);
 }
 
 async function handleHash() {
@@ -388,12 +427,19 @@ function showLogin() {
 /* ============================================================
    5. ЗАГРУЗЧИКИ
    ============================================================ */
+/* Настройки и статус MQTT-ретранслятора. Есть только в Android-приложении; Python-backend отвечает 404 → null. */
+async function loadRelay() {
+  state.relay = await api('/relay').catch(() => null);
+}
+
 async function loadToday(force = false) {
-  const [advice, overview, upd] = await Promise.all([
-    api('/advice'), api('/watering/overview'), api('/update/status').catch(() => null),
+  const [advice, overview, upd, rem, relay] = await Promise.all([
+    api('/advice'), api('/watering/overview'), api('/update/status').catch(() => null), api('/reminders').catch(() => null), api('/relay').catch(() => null),
   ]);
   state.advice = advice;
   state.overview = overview;
+  state.reminders = rem || null;
+  state.relay = relay || null;
   if (upd) state.update = upd;
   state.locationKnown = true;
   state.locationName = advice.location ? advice.location.name : null;
@@ -420,16 +466,18 @@ async function loadGardenTab() {
 }
 
 async function loadWaterTab() {
-  const [overview, devices] = await Promise.all([api('/watering/overview'), api('/devices')]);
+  const [overview, devices, relay] = await Promise.all([api('/watering/overview'), api('/devices'), api('/relay').catch(() => null)]);
   state.overview = overview;
   state.devices = devices.devices;
+  state.relay = relay || null;
 }
 
 async function loadSettingsTab() {
-  const [settings, events, upd] = await Promise.all([api('/settings'), api('/events?limit=40'), api('/update/status').catch(() => null)]);
+  const [settings, events, upd, relay] = await Promise.all([api('/settings'), api('/events?limit=40'), api('/update/status').catch(() => null), api('/relay').catch(() => null)]);
   state.settings = settings;
   state.events = events.events;
   if (upd) state.update = upd;
+  state.relay = relay || null;
   state.locationKnown = true;
   state.locationName = settings.location ? settings.location.name : null;
   state.nativeMode = !!settings.native_server;
@@ -442,12 +490,26 @@ async function loadSettingsTab() {
 /* ============================================================
    6. ВКЛАДКА «СЕГОДНЯ»
    ============================================================ */
+/* Статус MQTT-ретранслятора → CSS-класс и короткая подпись. */
+function relayStatusInfo(r) {
+  const st = (r && r.status) || {};
+  const s = st.state || 'disabled';
+  if (s === 'connected') {
+    return { state: s, cls: 'ok', text: 'подключено' + (r.host ? ` · ${r.host}:${r.port}` : '') + ` · устройств онлайн: ${Number(st.devices_online) || 0}` };
+  }
+  if (s === 'connecting' || s === 'reconnecting') return { state: s, cls: 'warn', text: 'подключение…' };
+  if (s === 'error') return { state: s, cls: 'err', text: 'ошибка' + (st.last_error ? `: ${st.last_error}` : '') };
+  return { state: 'disabled', cls: 'muted', text: 'выключено' };
+}
+
 /* Карточка «Сервер на этом телефоне» — показывается только в Android-приложении (native_server). */
 function serverCardHtml() {
   const s = state.server || {};
   const url = s.url || state.serverUrl;
   const running = !!s.running;
   const hasIp = !!s.ip;
+  const relay = state.relay;
+  const relayInfo = relay ? relayStatusInfo(relay) : null;
   return `<div class="card server-card">
     <div class="row between" style="align-items:flex-start;gap:10px">
       <div style="min-width:0"><div class="sc-title">📱 Сервер на этом телефоне</div>
@@ -459,7 +521,55 @@ function serverCardHtml() {
     ${url ? `<div class="server-url-row mt8"><code class="server-url">${esc(url)}</code><button class="btn btn-soft btn-sm" data-action="copy-server-url">📋 Копировать</button></div>
       <div class="small muted mt8">Адрес для прошивки ESP32: <b>SERVER_BASE_URL</b> = <code>${esc(url)}</code> (порт ${esc(String(s.port || 8000))}). Не выгружайте приложение из памяти и отключите для него жёсткую экономию батареи — сервис с уведомлением «Садок» должен работать.</div>`
     : `<div class="small muted mt8">Порт ${esc(String(s.port || 8000))}. Нужна Wi-Fi сеть, к которой подключён телефон.</div>`}
+    ${relay ? `<div class="relay-card mt12">
+      <div class="row between" style="align-items:flex-start;gap:10px">
+        <div style="min-width:0"><div class="sc-title">☁️ Удалённое управление (MQTT)</div>
+          <div class="small muted">ESP32 и телефон сами подключаются к брокеру — телефону не нужен публичный IP и общая Wi-Fi с контроллером. Локальный HTTP остаётся запасным вариантом.</div></div>
+        <span class="relay-status ${relayInfo.cls}" style="flex:0 0 auto">${esc(relayInfo.text)}</span>
+      </div>
+      <div class="row wrap mt8"><button class="btn btn-soft btn-sm" data-action="goto-relay">Настроить</button></div>
+    </div>` : ''}
   </div>`;
+}
+
+/* Карточка настроек MQTT-ретранслятора для вкладки «Настройки» (только Android). */
+function relaySettingsCardHtml() {
+  const r = state.relay;
+  if (!r) return '';
+  const info = relayStatusInfo(r);
+  const st = r.status || {};
+  const stateLabel = { connected: 'подключено', connecting: 'подключение…', reconnecting: 'переподключение…', error: 'ошибка', disabled: 'выключено' }[info.state] || info.state;
+  const broker = r.host ? `${r.host}:${r.port}${r.tls ? ' (TLS)' : ' (без TLS)'}` : 'брокер не указан';
+  const online = info.state === 'connected' ? ` · устройств онлайн: ${Number(st.devices_online) || 0}` : '';
+  const errLine = st.last_error ? `<div class="relay-error">Последняя ошибка: ${esc(st.last_error)}</div>` : '';
+  const pwPlaceholder = r.password_set ? 'Сохранён — оставьте пустым, чтобы не менять' : 'Не задан';
+  return `<div class="section-title"><h2>Удалённое управление (MQTT)</h2></div>
+    <div class="card relay-card" id="relay-card">
+      <form data-form="relay-form">
+        <label class="form-check" style="padding-top:0"><span class="fc-text">Включить удалённое управление через MQTT-брокер<span class="hint" style="display:block">Телефон подключается к брокеру исходящим соединением и не работает как сервер</span></span>
+          <input type="checkbox" class="switch" name="enabled" ${r.enabled ? 'checked' : ''}></label>
+        <div class="form-grid">
+          <div class="field span2"><label for="relay-host">Адрес брокера</label>
+            <input id="relay-host" name="host" type="text" value="${esc(r.host || '')}" placeholder="broker.hivemq.cloud" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div class="field"><label for="relay-port">Порт</label>
+            <input id="relay-port" name="port" type="number" min="1" max="65535" value="${esc(String(r.port || (r.tls ? 8883 : 1883)))}"></div>
+          <div class="field"><label for="relay-username">Логин (необязательно)</label>
+            <input id="relay-username" name="username" type="text" value="${esc(r.username || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div class="field span2"><label for="relay-password">Пароль</label>
+            <input id="relay-password" name="password" type="password" value="" autocomplete="new-password" placeholder="${pwPlaceholder}"></div>
+        </div>
+        <label class="form-check"><span class="fc-text">TLS / SSL (рекомендуется)<span class="hint" style="display:block">Проверка сертификата и имени хоста; без TLS данные идут открытым текстом</span></span>
+          <input type="checkbox" class="switch" name="tls" data-change="relay-tls" ${r.tls ? 'checked' : ''}></label>
+        ${r.password_set ? `<label class="form-check"><span class="fc-text">Очистить сохранённый пароль</span><input type="checkbox" class="switch" name="password_clear"></label>` : ''}
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </form>
+      <div class="relay-state mt12">
+        <span class="relay-status ${info.cls}">${esc(stateLabel)}</span>
+        <span class="small muted">${esc(broker)}${online}</span>
+      </div>
+      ${errLine}
+      <div class="relay-hint mt12">Укажите в <code>config.h</code> прошивки ESP32: <code>MQTT_HOST</code>, <code>MQTT_PORT</code>, <code>MQTT_TLS</code> (1/0), <code>MQTT_USER</code>, <code>MQTT_PASSWORD</code> и тот же <code>DEVICE_TOKEN</code>, что в приложении. Темы MQTT строятся автоматически из SHA-256 токена устройства — телефон и ESP32 могут находиться в разных сетях с интернетом: оба подключаются к брокеру исходящим соединением. Рекомендуется брокер с TLS и логином/паролем (HiveMQ Cloud, EMQX Cloud или собственный Mosquitto); локальный HTTP-сервер остаётся запасным вариантом дома.</div>
+    </div>`;
 }
 
 /* ---------- автообновления Android-приложения (GitHub Releases) ---------- */
@@ -698,12 +808,76 @@ function todayHtml() {
     ${state.nativeMode && (!state.server || !state.server.running || !state.server.ip) ? serverCardHtml() : ''}
     ${zones.length ? `<div class="section-title"><h2>Зоны полива</h2><span class="sub"><a href="#water" data-action="go" data-tab="water" style="text-decoration:none;font-weight:650">Управление →</a></span></div>
       <div class="zone-strip">${zones.map(zoneMiniHtml).join('')}</div>` : ''}
+    ${remindersBlockHtml()}
     <div class="section-title"><h2>Рекомендации на сегодня</h2><span class="sub">${recs.length} ${plural(recs.length, 'совет', 'совета', 'советов')}</span></div>
     <div class="advice-summary">${badges.join('')}</div>
     <div class="mt12" id="advice-list">
       ${recs.length ? adviceListHtml(recs) : `<div class="empty"><div class="empty-ico">🌿</div><h3>Срочных дел нет</h3><p>Сад под контролем. Загляните позже или проверьте прогноз.</p></div>`}
     </div>
     <p class="small muted mt12" style="text-align:center;line-height:1.45">Рекомендации носят справочный характер. Препараты применяйте строго по инструкции производителя, соблюдайте сроки ожидания и меры безопасности.</p>`;
+}
+
+function reminderMetaHtml(t) {
+  const kind = esc(t.kind_label || '');
+  if (t.done) {
+    return `<span class="reminder-meta">${kind}${t.completed_at ? ' · выполнено в ' + esc(fmtTime(t.completed_at)) : ' · выполнено'}</span>`;
+  }
+  const parts = [];
+  if (kind) parts.push(kind);
+  if (t.deadline_at) parts.push('до ' + esc(fmtTime(t.deadline_at)));
+  let left = '';
+  const dl = t.deadline_at ? new Date(t.deadline_at).getTime() : NaN;
+  // Сервер уже посчитал remaining_sec относительно своих часов (учитывает и демо-время) — используем его.
+  const leftMs = typeof t.remaining_sec === 'number' ? t.remaining_sec * 1000 : (isNaN(dl) ? NaN : dl - Date.now());
+  if (!isNaN(leftMs)) {
+    const diffMin = Math.floor(leftMs / 60000);
+    if (t.overdue || diffMin < 0) left = ' <span class="reminder-meta overdue">срок истёк</span>';
+    else if (diffMin < 1) left = ' <span class="reminder-meta">осталось меньше минуты</span>';
+    else if (diffMin < 60) left = ` <span class="reminder-meta">осталось ${diffMin} мин</span>`;
+    else left = ` <span class="reminder-meta">осталось ${Math.floor(diffMin / 60)} ч ${diffMin % 60} мин</span>`;
+  }
+  return `<span class="reminder-meta">${parts.join(' · ')}</span>${left}`;
+}
+
+function remindersBlockHtml() {
+  const rem = state.reminders;
+  if (!rem || !Array.isArray(rem.tasks)) return '';
+  const tasks = rem.tasks;
+  const hints = [];
+  if (rem.enabled === false) hints.push('Напоминания выключены в настройках.');
+  if (rem.notifications_allowed === false) hints.push('Разрешите уведомления для «Садка» в настройках Android, чтобы получать напоминания.');
+  if (!tasks.length && !hints.length) return '';
+  const pendingCount = tasks.filter((t) => !t.done).length;
+  const items = tasks.map((t) => {
+    const done = !!t.done;
+    const title = esc(t.title || t.kind_label || 'Дело');
+    return `<div class="reminder-item${done ? ' done' : ''}">
+      <button type="button" class="reminder-check${done ? ' done' : ''}" role="checkbox" aria-checked="${done ? 'true' : 'false'}" aria-pressed="${done ? 'true' : 'false'}" aria-label="${done ? 'Выполнено' : 'Отметить выполненным'}: ${title}" data-action="complete-reminder" data-key="${esc(t.key || '')}"${done ? ' disabled' : ''}>${done ? '✓' : ''}</button>
+      <div class="reminder-main">
+        <div class="reminder-title${done ? ' done' : ''}">${title}</div>
+        <div class="reminder-sub">${reminderMetaHtml(t)}</div>
+      </div>
+    </div>`;
+  }).join('');
+  return `
+    <div class="section-title"><h2>Дела на сегодня</h2><span class="sub reminder-count">${tasks.length ? (pendingCount ? `осталось ${pendingCount}` : 'всё выполнено') : ''}</span></div>
+    <div class="card reminder-card">
+      ${hints.map((h) => `<div class="reminder-hint">${esc(h)}</div>`).join('')}
+      ${items}
+    </div>`;
+}
+
+async function onCompleteReminder(key, btn) {
+  if (!key || !btn || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    await api('/reminders/complete', { method: 'POST', body: { key } });
+    toast('Готово: отмечено', 'ok');
+    await showTab('today', { silent: true, keepScroll: true });
+  } catch (e) {
+    btn.disabled = false;
+    if (e && e.status !== 401) toast((e && e.message) || String(e), 'err');
+  }
 }
 
 async function onCompleteAdvice(cardId, btn) {
@@ -819,10 +993,12 @@ function detailHtml(p) {
   const seasonal = (p.seasonal || []).map((b) => `<div class="date-row"><span class="date-badge">${esc(monthsLabel(b.months))}</span></div><ul class="info-list" style="margin-bottom:10px">${(b.tasks || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`).join('');
   const diseases = (p.diseases || []).map((d) => accHtml('🦠', d.name, `
     <div class="sym"><b>Симптомы:</b> ${esc(d.symptoms)}</div>
+    ${diseasePhotoHtml(d)}
     <h4>Как лечить</h4><ul>${(d.treatment || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     <h4>Профилактика</h4><ul>${(d.prevention || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`)).join('');
   const pests = (p.pests || []).map((d) => accHtml('🐛', d.name, `
     <div class="sym"><b>Признаки:</b> ${esc(d.symptoms)}</div>
+    ${diseasePhotoHtml(d)}
     <h4>Как обрабатывать</h4><ul>${(d.treatment || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     <h4>Профилактика</h4><ul>${(d.prevention || []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`)).join('');
   const good = (p.companions_good || []).map((x) => `<span class="chip chip-plain">✅ ${esc(x)}</span>`).join('');
@@ -1257,6 +1433,15 @@ function settingsHtml() {
   const eventsHtml = events.length ? events.map((e) => `<div class="event-row"><div class="ev-ico" aria-hidden="true">${e.level === 'error' ? '⛔' : e.level === 'warning' ? '⚠️' : '•'}</div>
       <div class="ev-main"><div class="ev-title" style="font-weight:600">${esc(e.message)}</div><div class="ev-sub">${esc(fmtDateTime(e.ts))} · ${esc(e.category)}</div></div></div>`).join('') : '<p class="muted small">Событий пока нет.</p>';
 
+  const remSettings = s.reminders && typeof s.reminders === 'object' ? s.reminders : null;
+  const remindersCard = remSettings ? `
+    <div class="section-title"><h2>Напоминания</h2></div>
+    <div class="card">
+      <label class="form-check" style="padding-top:0"><span class="fc-text">Напоминать о поливе, обработках и других делах<span class="hint" style="display:block">Первое уведомление — в начале окна, второе — за час до дедлайна. Для зон с автополивом ручной полив не напоминается.</span></span>
+        <input type="checkbox" class="switch" data-change="reminders-enabled" ${remSettings.enabled ? 'checked' : ''}></label>
+      ${remSettings.notifications_allowed === false ? '<p class="reminder-hint mt8">Уведомления для «Садка» запрещены в настройках Android — разрешите их, чтобы получать напоминания.</p>' : ''}
+    </div>` : '';
+
   return `
     <div class="section-title"><h2>Местоположение сада</h2></div>
     <div class="card">
@@ -1285,6 +1470,7 @@ function settingsHtml() {
 
     ${state.nativeMode ? serverCardHtml() : ''}
     ${state.nativeMode ? `<div id="update-card">${updatesCardHtml()}</div>` : ''}
+    ${relaySettingsCardHtml()}
 
     <div class="section-title"><h2>Автоматика полива</h2></div>
     <div class="card">
@@ -1306,6 +1492,8 @@ function settingsHtml() {
         <button type="submit" class="btn btn-primary">Сохранить параметры</button>
       </form>
     </div>
+
+    ${remindersCard}
 
     <div class="section-title"><h2>Безопасность</h2></div>
     <div class="card">${secHtml}</div>
@@ -1383,6 +1571,7 @@ async function handleAction(el) {
       return;
     }
     case 'complete-advice': return onCompleteAdvice(el.dataset.id, el);
+    case 'complete-reminder': return onCompleteReminder(el.dataset.key, el);
     case 'show-more-advice': {
       const more = $('#advice-more'); const btn = $('#advice-more-btn');
       if (!more || !btn) return;
@@ -1391,8 +1580,22 @@ async function handleAction(el) {
       if (hidden) { const list = $('#advice-list'); if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
       return;
     }
+    case 'goto-relay': {
+      if (state.tab !== 'settings') await showTab('settings');
+      const card = $('#relay-card');
+      if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     case 'open-plant': {
       location.hash = '#library/' + encodeURIComponent(el.dataset.id);
+      return;
+    }
+    case 'open-photo': {
+      openPhotoLightbox(el.dataset.photo, el.dataset.title, el.dataset.credit);
+      return;
+    }
+    case 'close-photo': {
+      closePhotoLightbox();
       return;
     }
     case 'close-plant': {
@@ -1583,6 +1786,33 @@ async function handleSubmit(form) {
       } catch (e) { fail(e); }
       return;
     }
+    case 'relay-form': {
+      const enabledEl = form.querySelector('[name="enabled"]');
+      const tlsEl = form.querySelector('[name="tls"]');
+      const host = String(fd.get('host') || '').trim();
+      const port = num('port');
+      if (!port || isNaN(port) || port < 1 || port > 65535) { toast('Укажите порт брокера от 1 до 65535', 'err'); return; }
+      const body = {
+        enabled: !!(enabledEl && enabledEl.checked),
+        host,
+        port: Math.round(port),
+        tls: !!(tlsEl && tlsEl.checked),
+        username: String(fd.get('username') || ''),
+      };
+      const pw = String(fd.get('password') || '');
+      if (pw) body.password = pw;
+      const clearEl = form.querySelector('[name="password_clear"]');
+      if (clearEl && clearEl.checked) body.password_clear = true;
+      if (body.enabled && !host) { toast('Укажите адрес MQTT-брокера', 'err'); return; }
+      setBusy(true);
+      try {
+        state.relay = await api('/relay', { method: 'PUT', body });
+        toast('Сохранено', 'ok');
+        await loadRelay();
+        await showTab('settings', { silent: true, keepScroll: true });
+      } catch (e) { fail(e); }
+      return;
+    }
     case 'watering-config': {
       const names = ['min_interval_min', 'settle_min', 'sensor_max_age_min', 'rain_lookahead_hours', 'rain_mm_threshold', 'rain_prob_threshold', 'max_manual_sec', 'device_max_sec', 'online_timeout_sec', 'command_ttl_sec'];
       const body = { enabled: form.querySelector('[name="enabled"]').checked };
@@ -1718,6 +1948,28 @@ async function handleSubmit(form) {
 
 /* ---------- change / input ---------- */
 async function handleChange(el) {
+  if (el.dataset.change === 'relay-tls') {
+    const form = el.closest('form');
+    const portEl = form && form.querySelector('[name="port"]');
+    if (portEl) {
+      const cur = Number(portEl.value);
+      if (cur === 8883 || cur === 1883) portEl.value = el.checked ? '8883' : '1883';
+    }
+    return;
+  }
+  if (el.dataset.change === 'reminders-enabled') {
+    const enabled = el.checked;
+    try {
+      await api('/reminders/settings', { method: 'PUT', body: { enabled } });
+      toast(enabled ? 'Напоминания включены' : 'Напоминания выключены', 'ok');
+      state.reminders = null;
+    } catch (e) {
+      el.checked = !enabled;
+      if (e.status !== 401) toast(e.message, 'err');
+    }
+    await showTab(state.tab, { silent: true, keepScroll: true });
+    return;
+  }
   if (el.dataset.change === 'toggle-auto') {
     const enabled = el.checked;
     try { await api('/watering/config', { method: 'PUT', body: { enabled } }); toast(enabled ? 'Автополив включён' : 'Автополив поставлен на паузу', 'ok'); }
@@ -1764,6 +2016,7 @@ document.addEventListener('change', (e) => {
 document.addEventListener('input', handleInput);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (closePhotoLightbox()) return;
     if (confirmResolver) resolveConfirm(false);
     else if (state.modalOpen) closeModal();
     else if ($('#plant-detail')) handleAction({ dataset: { action: 'close-plant' }, tagName: 'BUTTON' });
