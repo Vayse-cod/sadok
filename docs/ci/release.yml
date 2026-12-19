@@ -5,7 +5,7 @@ name: Release APK
 #   1. Один раз выполните `gh auth refresh -h github.com -s workflow` (токену gh нужен scope workflow,
 #      чтобы добавлять файлы в .github/workflows).
 #   2. Скопируйте этот файл в .github/workflows/release.yml, закоммитьте и отправьте в GitHub.
-#   3. Выпускайте релизы командой:  .\scripts\release.ps1 -Version 1.5 -Title "…" -Notes "Что нового…" -Actions
+#   3. Выпускайте релизы командой:  .\scripts\release.ps1 -Version 1.6 -Title "…" -Notes "Что нового…" -Actions
 #      (скрипт поднимет версию, поставит тег и отправит его; сборку и публикацию сделает этот workflow).
 # Без workflow пользуйтесь scripts\release.ps1 без -Actions: он собирает APK локально и сам создаёт Release.
 #

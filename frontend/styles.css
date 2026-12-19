@@ -41,6 +41,8 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   overscroll-behavior-y: none;
+  overscroll-behavior-x: none;
+  overflow-x: hidden;
 }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; }
 p { margin: 0; }
@@ -75,7 +77,11 @@ img { max-width: 100%; }
   width: 38px; height: 38px; border-radius: 12px; flex: 0 0 auto;
   background: linear-gradient(140deg, #3b8f3f, #23632a);
   color: #fff; display: grid; place-items: center; font-size: 21px;
-  box-shadow: 0 3px 8px rgba(35, 99, 42, 0.3);
+  box-shadow: 0 3px 8px rgba(15, 91, 62, 0.32);
+}
+img.logo-mark {
+  display: block; background: none; padding: 0; font-size: 0;
+  object-fit: cover; border: 0;
 }
 .logo-name { font-weight: 800; font-size: 18px; letter-spacing: -0.2px; }
 .logo-sub { font-size: 11.5px; color: var(--muted); margin-top: -2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
@@ -137,7 +143,7 @@ main.view { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 12p
 .btn-warn { background: var(--warn-soft); color: #9a5a06; }
 .btn-sm { padding: 7px 11px; font-size: 13px; border-radius: 10px; }
 .btn-lg { padding: 13px 18px; font-size: 16px; border-radius: 14px; }
-.btn-block { width: 100%; }
+.btn-block { width: 100%; white-space: normal; line-height: 1.25; }
 .btn-icon {
   width: 40px; height: 40px; padding: 0; border-radius: 12px; background: var(--surface);
   border: 1px solid var(--border); font-size: 18px; display: inline-grid; place-items: center; cursor: pointer; flex: 0 0 auto;
@@ -164,7 +170,7 @@ main.view { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 12p
   display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; text-decoration: none;
 }
 .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
-.chip-plain { cursor: default; background: var(--surface-3); border-color: transparent; font-weight: 550; font-size: 12px; padding: 4px 9px; }
+.chip-plain { cursor: default; background: var(--surface-3); border-color: transparent; font-weight: 550; font-size: 12px; padding: 4px 9px; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.3; max-width: 100%; border-radius: 11px; }
 a.chip-link { color: var(--primary-dark); background: var(--primary-soft); border-color: transparent; }
 
 /* ---------- карточки и секции ---------- */
@@ -294,10 +300,11 @@ input[type="checkbox"].switch:checked::after { transform: translateX(18px); }
 .plant-meta { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); margin-top: 7px; font-weight: 600; }
 
 /* ---------- детальная страница растения ---------- */
-.plant-detail { position: fixed; inset: 0; z-index: 65; background: var(--bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.plant-detail { position: fixed; inset: 0; z-index: 65; background: var(--bg); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; width: 100%; max-width: 100vw; -webkit-overflow-scrolling: touch; }
 .detail-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: rgba(243, 246, 239, 0.94); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(219, 228, 212, 0.7); }
 .detail-bar .db-title { font-weight: 750; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail-body { max-width: 860px; margin: 0 auto; padding: 14px 14px 60px; }
+.detail-body { max-width: 860px; margin: 0 auto; padding: 14px 14px 60px; min-width: 0; overflow-wrap: break-word; }
+.detail-body .badge { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .detail-hero { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
 .detail-hero .plant-emoji { width: 68px; height: 68px; font-size: 37px; border-radius: 20px; }
 .detail-hero h1 { font-size: 23px; letter-spacing: -0.4px; }
@@ -312,7 +319,7 @@ input[type="checkbox"].switch:checked::after { transform: translateX(18px); }
 .acc summary::-webkit-details-marker { display: none; }
 .acc summary .acc-arrow { margin-left: auto; transition: transform 0.15s ease; opacity: 0.6; font-size: 12px; }
 .acc[open] summary .acc-arrow { transform: rotate(90deg); }
-.acc .acc-body { padding: 0 13px 13px; font-size: 13.5px; color: #394733; }
+.acc .acc-body { padding: 0 13px 13px; font-size: 13.5px; color: #394733; overflow-wrap: anywhere; }
 .acc .acc-body h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); margin: 10px 0 4px; }
 .acc .acc-body ul { margin: 4px 0 0; padding-left: 18px; }
 .acc .acc-body li { margin-bottom: 4px; line-height: 1.42; }

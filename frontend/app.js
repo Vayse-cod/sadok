@@ -249,7 +249,7 @@ function renderShell() {
     <header class="topbar">
       <div class="topbar-inner">
         <div class="logo">
-          <div class="logo-mark" aria-hidden="true">🌱</div>
+          <img class="logo-mark" src="/static/icons/icon-192.png" alt="" aria-hidden="true">
           <div style="min-width:0">
             <div class="logo-name">Садок</div>
             <div class="logo-sub" id="topbar-sub">помощник садовода</div>
@@ -409,7 +409,7 @@ function showLogin() {
   $('#app').innerHTML = `
     <div class="login-screen">
       <div class="login-card">
-        <div class="logo-mark" aria-hidden="true">🌱</div>
+        <img class="logo-mark" src="/static/icons/icon-192.png" alt="" aria-hidden="true">
         <h1>Садок</h1>
         <p>Введите пароль владельца, чтобы открыть сад</p>
         <form data-form="login" autocomplete="on">
@@ -2046,7 +2046,7 @@ async function boot() {
     const res = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
     state.auth = await res.json();
   } catch (e) {
-    $('#app').innerHTML = `<div class="login-screen"><div class="login-card"><div class="logo-mark">🌱</div><h1>Садок</h1><p>Сервер недоступен. Проверьте, что он запущен, и обновите страницу.</p><button class="btn btn-primary btn-block" onclick="location.reload()">Обновить</button></div></div>`;
+    $('#app').innerHTML = `<div class="login-screen"><div class="login-card"><img class="logo-mark" src="/static/icons/icon-192.png" alt="Садок"><h1>Садок</h1><p>Сервер недоступен. Проверьте, что он запущен, и обновите страницу.</p><button class="btn btn-primary btn-block" onclick="location.reload()">Обновить</button></div></div>`;
     return;
   }
   registerSw();

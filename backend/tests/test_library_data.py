@@ -213,6 +213,48 @@ def test_every_disease_and_pest_has_photo(library):
     assert len(used_files) >= 50, f"слишком мало уникальных фото: {len(used_files)}"
 
 
+def _walk_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _walk_strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk_strings(v)
+
+
+def test_recommendations_exclude_unavailable_products(library):
+    """Аудит доступности препаратов в рознице РФ (19.12.2026, pesticidy.ru + letto.ru):
+    недоступные/незарегистрированные заменены на проверенные доступные ана­логи, старых названий в текстах нет."""
+    forbidden = [
+        r"Каратэ", r"Актеллик", r"Фалькон", r"Свитч", r"Санмайт", r"Неорон", r"Фундазол", r"Строби(?!л)",
+        r"Децис(?:\s+Профи)?", r"Ридомил", r"Топсин-?М", r"Калипсо", r"Маса(?:й|ем|я|ю|е)(?![а-яё])",
+        r"Акарин", r"Антихлороз", r"Гром-2(?!М)", r"Гроза(?!-6)", r"Грозы", r"Слизнеед(?!\s+Нео)",
+        r"Профилактин(?!\s+Био)", r"Бактофит", r"(?<!Дачник )Максим(?! Дачник)", r"(?<![а-яё])Гром(?![а-яё]|-2М)",
+        r"Базудин", r"Тилт", r"Консенто(?! Топ)", r"Круйзер", r"Акробат", r"Боверин", r"Акарой", r"Моспилан",
+        r"Стоп-Улитка", r"беномил", r"ТМТД",
+    ]
+    bad: list[str] = []
+    all_text: list[str] = []
+    for pid, p in library.plants.items():
+        for s in _walk_strings(p):
+            if s.startswith("Фото:") or "iNaturalist" in s:
+                continue
+            all_text.append(s)
+            for pat in forbidden:
+                for m in re.finditer(pat, s):
+                    bad.append(f"{pid}: {m.group(0)!r} — {s[:70]}…")
+    assert bad == [], "Найдены препараты, недоступные/не подтверждённые в рознице РФ:\n" + "\n".join(bad[:40])
+    full = "\n".join(all_text)
+    for needed in ("Кинмикс", "Глиокладин", "Гроза-6", "Слизнеед Нео", "Максим Дачник", "Консенто Топ",
+                   "фамоксадон + цимоксанил"):
+        assert needed in full, f"нет ожидаемой замены/исправления: {needed}"
+    # исправленные скобки действующих веществ у Профит Голд (фамоксадон + цимоксанил)
+    for wrong in ("пенконазол + ципроконазол", "пропамокарб гидрохлорид + цимоксанил", "манкоцеб + цимоксанил"):
+        assert wrong not in full, f"устаревшая/неверная скобка д.в.: {wrong}"
+
+
 def test_expected_crop_details(library):
     # ключевые агрономические факты, на которые опирается движок
     assert library.get("apple")["group"] == "fruit_trees"
