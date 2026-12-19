@@ -125,19 +125,19 @@ sadik/
 
 ## Тестирование
 
-`cd backend && ..\.venv\Scripts\python.exe -m pytest -q` — 115 тестов, сеть не используется (погода из кеша/фикстур, Open-Meteo-ответ сохранён в `tests/fixtures/weather_openmeteo_moscow.json`):
+`cd backend && ..\.venv\Scripts\python.exe -m pytest -q` — 116 тестов, сеть не используется (погода из кеша/фикстур, Open-Meteo-ответ сохранён в `tests/fixtures/weather_openmeteo_moscow.json`):
 
 - `test_rules.py` — метрики погоды, окно обработки, все правила, приоритеты, «остывание» по журналу;
 - `test_irrigation.py` — все причины отказа и запуск автополива, сквозные сценарии: телеметрия → команда → ACK → событие → закрытие по таймеру, коулдаун/ожидание отклика/эффект, дождь, ручной полив и стоп, повторная доставка `water_off`, «залипшее реле», истечение TTL команды, авторизация устройств, валидация телеметрии, каналы датчиков;
 - `test_api_misc.py` — здоровье, настройки, библиотека, зоны/сад CRUD, рекомендации и завершение, журнал, погода (кеш, устаревший кеш, разбор реального ответа Open-Meteo), конфиг автоматики;
 - `test_auth.py` — установка пароля, CSRF, выход/вход, rate-limit, смена/снятие пароля, инвалидация сессий, независимость устройств от пароля владельца;
-- `test_library_data.py` — полнота и качество всех 118 растений (поля, месяцы, болезни/вредители, упоминание инструкции, отсутствие дублей и заглушек), проверка ссылок на фото болезней и синхронности Android-ассетов (`scripts/sync_assets.py --check`);
+- `test_library_data.py` — полнота и качество всех 118 растений (поля, месяцы, болезни/вредители, упоминание инструкции, отсутствие дублей и заглушек), обязательное фото и кредит на каждой позиции болезни/вредителя (`test_every_disease_and_pest_has_photo`: 834/834, 58 файлов, 60 типов; файлы существуют в `frontend/` и `assets/web/` и указаны в `CREDITS.md`) и синхронность Android-ассетов (`scripts/sync_assets.py --check`);
 - `test_mqtt_broker.py` — dev MQTT-брокер (CONNECT/SUBSCRIBE/PUBLISH, `+`/`#`, фрагментация, QoS0, авторизация) и сквозной сценарий симулятора ESP32 в MQTT-режиме (телеметрия → команда → ack).
 
 ## Сопровождение
 
 - **Обновление фронтенда:** после изменения `frontend/app.js`, `styles.css` или `index.html` поднимите версию константы `CACHE` в `frontend/sw.js` (например, `sadik-shell-v1.0.1`) — иначе установленные PWA продолжат брать старые файлы из кэша service worker.
-- **Библиотека растений:** добавьте культуру в JSON-файл группы в `backend/app/data/plants/` по схеме из `tests/test_library_data.py` (файлы теперь отслеживаются git: в `.gitignore` игнорируется только корневой `/data/`); для Android-версии обновите `FROST_ACTIVE_C` в `backend/app/library.py` и `android/app/src/main/java/ru/sadok/app/Library.kt`, затем выполните `.venv\Scripts\python.exe scripts\sync_assets.py` (пересоберёт `.jsonz` + `index.json` и зеркало `assets/web`) и тесты. Сервер подхватывает изменения после перезапуска; Android-библиотека читает только индекс и нужную группу `.jsonz` (LRU на 2 группы).
+- **Библиотека растений:** добавьте культуру в JSON-файл группы в `backend/app/data/plants/` по схеме из `tests/test_library_data.py` (файлы теперь отслеживаются git: в `.gitignore` игнорируется только корневой `/data/`); для Android-версии обновите `FROST_ACTIVE_C` в `backend/app/library.py` и `android/app/src/main/java/ru/sadok/app/Library.kt`, затем выполните `.venv\Scripts\python.exe scripts\apply_plant_photos.py` (проставит `photo`/`credit` по каноническим типам и пересоберёт `CREDITS.md`; для нового названия болезни/вредителя скрипт и тест `test_every_disease_and_pest_has_photo` подскажут, что нужно добавить правило/тип), `.venv\Scripts\python.exe scripts\sync_assets.py` (пересоберёт `.jsonz` + `index.json` и зеркало `assets/web`) и тесты. Сервер подхватывает изменения после перезапуска; Android-библиотека читает только индекс и нужную группу `.jsonz` (LRU на 2 группы).
 - **Резервная копия:** остановите сервер и скопируйте `data/sadik.db`.
 
 ## Осознанные ограничения v1

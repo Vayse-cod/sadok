@@ -144,19 +144,18 @@ def test_every_plant_is_complete_and_consistent(library):
                 prevention = it.get("prevention")
                 if not isinstance(prevention, list) or len(prevention) < 2 or not all(_str(t, 10) for t in prevention):
                     err(f"{section}[{i}] {name}: prevention")
-                if "photo" in it and it["photo"] is not None:
-                    photo = it["photo"]
-                    if not isinstance(photo, str) or not PHOTO_RE.fullmatch(photo):
-                        err(f"{section}[{i}] {name}: photo должен быть img/diseases/<name>.(jpg|jpeg|png|webp)")
-                    else:
-                        if not (ROOT / "frontend" / photo).is_file():
-                            err(f"{section}[{i}] {name}: нет файла frontend/{photo}")
-                        if not (ANDROID_WEB_DIR / photo).is_file():
-                            err(f"{section}[{i}] {name}: нет файла assets/web/{photo} в Android")
-                if "credit" in it and it["credit"] is not None:
-                    credit = it["credit"]
-                    if not isinstance(credit, str) or not credit.strip():
-                        err(f"{section}[{i}] {name}: credit должен быть непустой строкой")
+                # Фото обязательно для КАЖДОЙ позиции болезни и вредителя (см. также test_every_disease_and_pest_has_photo).
+                photo = it.get("photo")
+                if not isinstance(photo, str) or not PHOTO_RE.fullmatch(photo):
+                    err(f"{section}[{i}] {name}: нет фото (photo должен быть img/diseases/<name>.(jpg|jpeg|png|webp))")
+                else:
+                    if not (ROOT / "frontend" / photo).is_file():
+                        err(f"{section}[{i}] {name}: нет файла frontend/{photo}")
+                    if not (ANDROID_WEB_DIR / photo).is_file():
+                        err(f"{section}[{i}] {name}: нет файла assets/web/{photo} в Android")
+                credit = it.get("credit")
+                if not isinstance(credit, str) or not credit.strip():
+                    err(f"{section}[{i}] {name}: credit должен быть непустой строкой (автор/лицензия фото)")
 
         good = p.get("companions_good") or []
         bad = p.get("companions_bad")
@@ -181,6 +180,37 @@ def test_library_has_no_duplicate_disease_names_within_plant(library):
         assert len(pe) == len(set(pe)), f"{pid}: дубли вредителей"
         # болезни и вредители не должны пересекаться
         assert not (set(d) & set(pe)), f"{pid}: болезнь и вредитель с одинаковым названием"
+
+
+def test_every_disease_and_pest_has_photo(library):
+    """На КАЖДОЙ позиции болезни и вредителя у всех культур должно быть фото с кредитом и файлом в frontend/assets."""
+    credits_md = (ROOT / "frontend" / "img" / "diseases" / "CREDITS.md").read_text(encoding="utf-8")
+    total = 0
+    used_files: set[str] = set()
+    problems: list[str] = []
+    for pid, p in library.plants.items():
+        for section in ("diseases", "pests"):
+            for i, it in enumerate(p.get(section) or []):
+                total += 1
+                photo = it.get("photo")
+                credit = it.get("credit")
+                if not isinstance(photo, str) or not PHOTO_RE.fullmatch(photo):
+                    problems.append(f"{pid}/{section}[{i}] {it.get('name')}: нет фото")
+                    continue
+                if not (ROOT / "frontend" / photo).is_file():
+                    problems.append(f"{pid}/{section}[{i}] {it.get('name')}: нет файла {photo}")
+                if not (ANDROID_WEB_DIR / photo).is_file():
+                    problems.append(f"{pid}/{section}[{i}] {it.get('name')}: {photo} не попал в Android-ассеты (sync_assets.py)")
+                if not isinstance(credit, str) or not credit.strip():
+                    problems.append(f"{pid}/{section}[{i}] {it.get('name')}: нет credit")
+                used_files.add(photo)
+    for photo in sorted(used_files):
+        if Path(photo).name not in credits_md:
+            problems.append(f"файл {photo} не указан в CREDITS.md")
+    assert problems == [], "Не у всех болезней/вредителей есть фото:\n" + "\n".join(problems[:60])
+    assert total == sum(len(p.get("diseases") or []) + len(p.get("pests") or []) for p in library.plants.values())
+    assert total >= 834, f"ожидалось не меньше 834 позиций, получено {total}"
+    assert len(used_files) >= 50, f"слишком мало уникальных фото: {len(used_files)}"
 
 
 def test_expected_crop_details(library):
