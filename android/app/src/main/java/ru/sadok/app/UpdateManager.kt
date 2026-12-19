@@ -256,7 +256,11 @@ class UpdateManager(private val engine: Engine) {
                 }
                 val json = JsonParser.parseString(bodyText).asJsonObject
                 val tag = json.str("tag_name") ?: ""
-                val version = versionTriple(tag)?.joinToString(".") ?: tag.removePrefix("v")
+                // Нормализация как в PhotoAlbum (AppVersion.normalize): v1.2 → 1.2, v1.2-test → 1.2-test.
+                // Сравнение версий при этом идёт по числовым частям (versionTriple + суффикс).
+                val version = tag.trim().removePrefix("v").removePrefix("V").ifBlank {
+                    versionTriple(tag)?.joinToString(".") ?: ""
+                }
                 val assets = json.arr("assets")?.filter { it.isJsonObject }?.map { it.asJsonObject } ?: emptyList()
                 val apkAssets = assets.filter { (it.str("name") ?: "").endsWith(".apk", ignoreCase = true) }
                 val asset = apkAssets.firstOrNull { (it.str("name") ?: "").contains(version) } ?: apkAssets.firstOrNull()
