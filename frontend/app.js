@@ -487,7 +487,9 @@ function updatesCardHtml() {
   const checkBtn = `<button class="btn btn-secondary btn-sm" data-action="update-check" ${busy ? 'disabled' : ''}>↻ Проверить обновления</button>`;
   let line = '';
   let extra = '';
-  let actions = '';
+  // Кнопка проверки показывается во всех состояниях (в занятых — заблокирована);
+  // ветки ниже заменяют её набором основных действий.
+  let actions = checkBtn;
   if (st === 'checking') {
     line = 'Проверяем обновления на GitHub…';
   } else if (st === 'up_to_date') {
@@ -501,7 +503,6 @@ function updatesCardHtml() {
   } else if (st === 'downloading') {
     line = `Скачивание обновления… ${u.progress || 0}%`;
     extra = `<div class="update-progress"><div style="width:${Math.max(2, u.progress || 0)}%"></div></div>`;
-    actions = checkBtn;
   } else if (st === 'ready') {
     line = `Обновление ${esc(u.latest_version || '')} скачано и проверено. Нажмите «Установить обновление» и подтвердите установку в системном окне Android.`;
     if (u.notes) extra = `<div class="update-notes"><b>Что нового:</b>\n${esc(u.notes)}</div>`;
@@ -513,7 +514,6 @@ function updatesCardHtml() {
     actions = `<button class="btn btn-primary btn-sm" data-action="update-install">${canInstall ? '⬆ Установить обновление' : '⚙ Разрешить установку'}</button>`;
   } else if (st === 'installing') {
     line = 'Подтвердите установку в системном окне. После установки приложение перезапустится автоматически.';
-    actions = checkBtn;
   } else if (st === 'installed') {
     line = 'Обновление установлено. Перезапустите приложение, если оно не перезапустилось само.';
   } else if (st === 'error') {
@@ -523,11 +523,7 @@ function updatesCardHtml() {
       actions = `<button class="btn btn-primary btn-sm" data-action="update-download">⬇ Скачать обновление заново${u.apk_size ? ' (' + fmtSize(u.apk_size) + ')' : ''}</button>` + checkBtn;
     } else if (u.downloaded) {
       actions = `<button class="btn btn-primary btn-sm" data-action="update-install">⬆ Установить обновление</button>` + checkBtn;
-    } else {
-      actions = checkBtn;
     }
-  } else {
-    actions = checkBtn;
   }
   return `<div class="card update-card">
     <div class="row between" style="align-items:flex-start;gap:10px">

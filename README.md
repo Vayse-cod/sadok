@@ -23,9 +23,9 @@
 |---|---|---|
 | ![Сегодня](docs/screenshots/android_today.png) | ![Полив](docs/screenshots/android_water.png) | ![Библиотека](docs/screenshots/android_library.png) |
 
-| Настройки | Карточка растения | Ручной полив |
-|---|---|---|
-| ![Настройки](docs/screenshots/android_settings.png) | ![Растение](docs/screenshots/plant.png) | ![Ручной полив](docs/screenshots/manual.png) |
+| Настройки | Обновления приложения | Карточка растения | Ручной полив |
+|---|---|---|---|
+| ![Настройки](docs/screenshots/android_settings.png) | ![Обновления](docs/screenshots/android_updates.png) | ![Растение](docs/screenshots/plant.png) | ![Ручной полив](docs/screenshots/manual.png) |
 
 Скриншоты сделаны на эмуляторе Android 15 с установленным APK (демо-сад в летнем режиме).
 
