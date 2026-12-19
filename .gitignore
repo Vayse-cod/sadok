@@ -1,0 +1,29 @@
+# окружение и кэши
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.pio/
+
+# Android (Gradle)
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+
+# данные и секреты
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+firmware/esp32_sadik/config.h
+
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

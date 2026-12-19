@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Садок — помощник садовода</title>
+  <meta name="description" content="Библиотека растений, рекомендации по уходу с учётом погоды и автоматический полив через ESP32.">
+  <meta name="theme-color" content="#2f7d32">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Садок">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="app">
+    <div class="login-screen">
+      <div class="login-card">
+        <div class="logo-mark" aria-hidden="true">🌱</div>
+        <h1>Садок</h1>
+        <p>Загружаем ваш сад…</p>
+        <div class="spinner"></div>
+      </div>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <noscript>
+    <div style="padding:24px;text-align:center">Для работы приложения «Садок» включите JavaScript в браузере.</div>
+  </noscript>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

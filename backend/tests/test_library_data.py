@@ -1,0 +1,183 @@
+"""Проверка полноты и качества библиотеки растений (JSON-данные)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from app.library import GROUP_IDS, PlantLibrary
+
+PLANTS_DIR = Path(__file__).resolve().parents[1] / "app" / "data" / "plants"
+
+EXPECTED = {
+    "fruit_trees": {"apple", "pear", "cherry", "plum", "apricot", "peach"},
+    "berry_plants": {"blackcurrant", "redcurrant", "gooseberry", "raspberry", "blackberry", "honeysuckle",
+                     "blueberry", "strawberry"},
+    "vines": {"grapes", "clematis", "actinidia"},
+    "vegetables": {"tomato", "cucumber", "pepper", "eggplant", "zucchini", "potato", "carrot", "beet",
+                   "cabbage", "onion", "garlic", "peas"},
+    "herbs": {"dill", "parsley", "basil", "mint", "thyme", "cilantro", "lettuce"},
+    "ornamental_shrubs": {"rose", "hydrangea", "lilac", "spirea", "forsythia", "barberry", "rhododendron", "thuja"},
+    "perennials": {"peony", "phlox", "iris", "hosta", "daylily", "astilbe", "echinacea", "lavender"},
+    "annuals": {"petunia", "marigolds", "zinnia", "calendula", "nasturtium", "pelargonium"},
+}
+TOTAL = sum(len(v) for v in EXPECTED.values())
+BAD_WORDS = ("lorem", "todo", "tbd", "заглушка", "пример текста")
+
+
+def _str(v, min_len=1):
+    return isinstance(v, str) and len(v.strip()) >= min_len
+
+
+def _months(v):
+    return isinstance(v, list) and all(isinstance(m, int) and 1 <= m <= 12 for m in v)
+
+
+def test_library_loads_without_errors(library):
+    assert library.errors == []
+    assert len(library.plants) == TOTAL == 58
+    for group, ids in EXPECTED.items():
+        actual = {pid for pid, p in library.plants.items() if p["group"] == group}
+        assert actual == ids, f"группа {group}: {sorted(actual ^ ids)}"
+    assert set(EXPECTED) == GROUP_IDS
+
+
+def test_groups_have_counts(library):
+    groups = {g["id"]: g for g in library.groups()}
+    for gid, ids in EXPECTED.items():
+        assert groups[gid]["count"] == len(ids)
+        assert groups[gid]["name"] and groups[gid]["icon"] and groups[gid]["description"]
+
+
+def test_every_plant_is_complete_and_consistent(library):
+    problems: list[str] = []
+    for pid, p in library.plants.items():
+        def err(msg):
+            problems.append(f"[{pid}] {msg}")
+
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", pid):
+            err("id не snake_case")
+        if not _str(p.get("name"), 2): err("name")
+        if not _str(p.get("latin"), 3): err("latin")
+        if not _str(p.get("summary"), 60): err("summary < 60")
+        if not _str(p.get("soil"), 20): err("soil < 20")
+        if not _str(p.get("ph"), 2): err("ph")
+        if not _str(p.get("hardiness_zone"), 1): err("hardiness_zone")
+        if p.get("sun") not in ("sun", "partial", "shade"): err("sun")
+        water = p.get("water") or {}
+        if water.get("need") not in ("low", "medium", "high"): err("water.need")
+        if not isinstance(water.get("mm_per_day"), (int, float)) or not 1 <= water["mm_per_day"] <= 8: err("water.mm_per_day")
+        if not _str(water.get("notes"), 40): err("water.notes")
+        planting = p.get("planting") or {}
+        if not _str(planting.get("when"), 4): err("planting.when")
+        if not isinstance(planting.get("spacing_cm"), (int, float)) or not 5 <= planting["spacing_cm"] <= 2000: err("planting.spacing_cm")
+        if not isinstance(planting.get("depth_cm"), (int, float)) or not 1 <= planting["depth_cm"] <= 300: err("planting.depth_cm")
+        if not _str(planting.get("notes"), 20): err("planting.notes")
+        if not isinstance(p.get("frost_tolerance_c"), (int, float)) or not -45 <= p["frost_tolerance_c"] <= 5: err("frost_tolerance_c")
+        if not isinstance(p.get("heat_sensitive_above_c"), (int, float)) or not 22 <= p["heat_sensitive_above_c"] <= 40: err("heat_sensitive_above_c")
+        if p.get("disease_risk") not in ("low", "medium", "high"): err("disease_risk")
+
+        care = p.get("care") or {}
+        if not _str(care.get("watering"), 40): err("care.watering")
+        pruning = care.get("pruning") or {}
+        if not _months(pruning.get("when_months")): err("care.pruning.when_months")
+        if not _str(pruning.get("how"), 30): err("care.pruning.how")
+        ferts = care.get("fertilizing")
+        if not isinstance(ferts, list) or len(ferts) < 3:
+            err("care.fertilizing < 3")
+        else:
+            for i, f in enumerate(ferts):
+                if not _months(f.get("months")) or not f.get("months"): err(f"fertilizing[{i}].months")
+                if not _str(f.get("what"), 10) or not _str(f.get("why"), 5): err(f"fertilizing[{i}] текст")
+        if not _str(care.get("mulching"), 20): err("care.mulching")
+        if not _str(care.get("winterizing"), 20): err("care.winterizing")
+
+        seasonal = p.get("seasonal") or []
+        if len(seasonal) < 2:
+            err("seasonal < 2")
+        covered = set()
+        for i, block in enumerate(seasonal):
+            if not _months(block.get("months")) or not block.get("months"): err(f"seasonal[{i}].months")
+            else: covered.update(block["months"])
+            tasks = block.get("tasks")
+            if not isinstance(tasks, list) or len(tasks) < 2 or not all(_str(t, 12) for t in tasks):
+                err(f"seasonal[{i}].tasks")
+        if len(covered) < 6:
+            err(f"seasonal покрывает только {sorted(covered)}")
+
+        for section, minimum in (("diseases", 3), ("pests", 3)):
+            items = p.get(section) or []
+            if len(items) < minimum:
+                err(f"{section} < {minimum}")
+            for i, it in enumerate(items):
+                name = it.get("name", "?")
+                if not _str(it.get("name"), 3): err(f"{section}[{i}].name")
+                if not _str(it.get("symptoms"), 30): err(f"{section}[{i}] {name}: symptoms")
+                treatment = it.get("treatment")
+                if not isinstance(treatment, list) or len(treatment) < 2 or not all(_str(t, 15) for t in treatment):
+                    err(f"{section}[{i}] {name}: treatment")
+                else:
+                    if "инструкц" not in " ".join(treatment).lower():
+                        err(f"{section}[{i}] {name}: нет «по инструкции»")
+                prevention = it.get("prevention")
+                if not isinstance(prevention, list) or len(prevention) < 2 or not all(_str(t, 10) for t in prevention):
+                    err(f"{section}[{i}] {name}: prevention")
+
+        good = p.get("companions_good") or []
+        bad = p.get("companions_bad")
+        if len([x for x in good if _str(x, 2)]) < 2: err("companions_good")
+        if not isinstance(bad, list) or not all(_str(x, 2) for x in bad): err("companions_bad")
+        tags = p.get("tags") or []
+        if len([x for x in tags if _str(x, 2)]) < 3: err("tags")
+
+        blob = json.dumps(p, ensure_ascii=False).lower()
+        for word in BAD_WORDS:
+            if word in blob:
+                err(f"найден подозрительный текст: {word!r}")
+
+    assert problems == [], "Проблемы в библиотеке:\n" + "\n".join(problems[:80])
+
+
+def test_library_has_no_duplicate_disease_names_within_plant(library):
+    for pid, p in library.plants.items():
+        d = [x["name"].strip().lower() for x in p["diseases"]]
+        pe = [x["name"].strip().lower() for x in p["pests"]]
+        assert len(d) == len(set(d)), f"{pid}: дубли болезней"
+        assert len(pe) == len(set(pe)), f"{pid}: дубли вредителей"
+        # болезни и вредители не должны пересекаться
+        assert not (set(d) & set(pe)), f"{pid}: болезнь и вредитель с одинаковым названием"
+
+
+def test_expected_crop_details(library):
+    # ключевые агрономические факты, на которые опирается движок
+    assert library.get("apple")["group"] == "fruit_trees"
+    assert library.get("tomato")["disease_risk"] == "high"
+    assert library.get("basil")["water"]["need"] in ("medium", "high")
+    assert library.get("blueberry")["sun"] in ("sun", "partial")
+    assert library.get("thuja")["group"] == "ornamental_shrubs"
+    for pid, p in library.plants.items():
+        assert p["summary"] and p["care"]["watering"] and p["diseases"] and p["pests"], pid
+
+
+def test_library_summary_shape(library):
+    s = library.summary(library.get("apple"))
+    for key in ("id", "name", "latin", "group", "summary", "tags", "sun", "water_need", "mm_per_day",
+                "hardiness_zone", "disease_risk", "pruning_months", "seasonal_months", "diseases_count",
+                "pests_count", "watering", "image_emoji"):
+        assert key in s
+    assert s["diseases_count"] >= 3 and s["pests_count"] >= 3
+    assert s["image_emoji"] == "🌳"
+
+
+def test_search_supports_multiple_words_and_latin(library):
+    both = {p["id"] for p in library.list_plants(q="яблоня парша")}
+    assert "apple" in both
+    assert all("apple" == pid or library.get(pid) is not None for pid in both)
+    # поиск по болезни находит культуры, у которых она встречается
+    scab = {p["id"] for p in library.list_plants(q="парша")}
+    assert "apple" in scab and len(scab) >= 2
+    aphids = {p["id"] for p in library.list_plants(q="тля")}
+    assert len(aphids) >= 5
+    assert "apple" in {p["id"] for p in library.list_plants(q="Malus domestica")}
+    assert library.list_plants(q="") and library.list_plants(group="herbs")
+    assert all(p["group"] == "herbs" for p in library.list_plants(group="herbs"))

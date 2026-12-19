@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Садок</string>
+    <string name="channel_name">Сервер полива</string>
+    <string name="channel_desc">Уведомление о работе сервера автополива и планировщика</string>
+</resources>
