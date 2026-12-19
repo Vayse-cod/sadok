@@ -3,12 +3,17 @@ package ru.sadok.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -23,11 +28,16 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import java.util.Locale
 
 /**
  * Единственный экран приложения: WebView с локальным интерфейсом «Садка» (http://127.0.0.1:<port>/).
  * Вся логика и данные — в движке на телефоне; фоновый сервис держит сервер для ESP32.
+ * При запуске приложение проверяет обновления на GitHub и при наличии новой версии показывает
+ * диалог «Доступно обновление …» с кнопкой «Скачать и установить» (как в основном приложении автора).
  */
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -35,6 +45,19 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var engine: Engine
     private var errorOverlay: View? = null
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    // ---------- диалог автообновления ----------
+    private var updateDialog: AlertDialog? = null
+    private var updateDialogVersion: String? = null
+    private var dismissedUpdateVersion: String? = null
+    private var dialogDownloading = false
+    private var dialogProgressBar: ProgressBar? = null
+    private var dialogStatusText: TextView? = null
+    private var dialogPositiveButton: Button? = null
+    private var dialogNegativeButton: Button? = null
+    private var dialogPolling = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,6 +118,7 @@ class MainActivity : Activity() {
         requestNotificationPermissionIfNeeded()
         startGardenService()
         launchWebUi()
+        checkUpdatesOnLaunch()
     }
 
     private fun startGardenService() {
@@ -119,6 +143,214 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
+    // =========================================================================
+    //  Автообновление при запуске: проверка → диалог → загрузка → установка
+    // =========================================================================
+
+    private fun checkUpdatesOnLaunch() {
+        Thread({
+            val st = try {
+                engine.updateManager.checkOnLaunch()
+            } catch (e: Exception) {
+                Log.w(TAG, "Проверка обновлений: ${e.message}")
+                null
+            }
+            if (st != null && st.available && st.state == "available") {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) maybeShowUpdateDialog(st)
+                }
+            }
+        }, "sadok-update-check").start()
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    private fun fmtSize(bytes: Long?): String {
+        val b = bytes ?: 0L
+        return if (b >= 1048576L) String.format(Locale.US, "%.1f МБ", b / 1048576.0) else "${(b + 1023) / 1024} КБ"
+    }
+
+    private fun maybeShowUpdateDialog(st: UpdateManager.State) {
+        val version = st.latestVersion ?: return
+        if (dismissedUpdateVersion == version) return
+        val existing = updateDialog
+        if (existing != null && existing.isShowing) return
+        updateDialogVersion = version
+
+        val pad = dp(20)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp(8), pad, dp(4))
+        }
+        val infoView = TextView(this).apply {
+            text = "Установлена версия ${BuildConfig.VERSION_NAME}. Новый APK: ${fmtSize(st.apkSize)}."
+            textSize = 15f
+            setTextColor(Color.parseColor("#1E2A19"))
+        }
+        content.addView(infoView)
+
+        val notesText = (st.notes ?: "").trim()
+        if (notesText.isNotEmpty()) {
+            val notesTitle = TextView(this).apply {
+                text = "Что нового:"
+                textSize = 14f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor("#1E2A19"))
+                setPadding(0, dp(12), 0, dp(4))
+            }
+            content.addView(notesTitle)
+            val notesView = TextView(this).apply {
+                text = notesText
+                textSize = 13f
+                setTextColor(Color.parseColor("#4D5A48"))
+                setLineSpacing(0f, 1.15f)
+            }
+            val scroll = ScrollView(this).apply {
+                addView(notesView)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { height = dp(190) }
+            }
+            content.addView(scroll)
+        }
+
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+        }
+        content.addView(progressBar)
+        dialogProgressBar = progressBar
+
+        val statusView = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#4D5A48"))
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        content.addView(statusView)
+        dialogStatusText = statusView
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Доступно обновление «Садок» $version")
+            .setView(content)
+            .setPositiveButton("Скачать и установить", null)
+            .setNegativeButton("Позже", null)
+            .create()
+        updateDialog = dialog
+        dialog.setOnShowListener {
+            dialogPositiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            dialogNegativeButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            dialogPositiveButton?.setOnClickListener { onUpdateDialogPrimaryClick() }
+            dialogNegativeButton?.setOnClickListener { dismissUpdateDialog() }
+        }
+        dialog.setOnCancelListener { dismissUpdateDialog() }
+        dialog.show()
+    }
+
+    private fun dismissUpdateDialog() {
+        if (dialogDownloading) return
+        dialogPolling = false
+        uiHandler.removeCallbacksAndMessages(null)
+        dismissedUpdateVersion = updateDialogVersion
+        updateDialog?.dismiss()
+        updateDialog = null
+    }
+
+    private fun onUpdateDialogPrimaryClick() {
+        val upd = engine.updateManager
+        val st = upd.state
+        if (dialogDownloading) return
+        // 1. Разрешение Android на установку обновлений для «Садка».
+        if (!upd.canInstallPackages()) {
+            Toast.makeText(this, "Разрешите установку обновлений для «Садка» в настройках и вернитесь в приложение", Toast.LENGTH_LONG).show()
+            upd.requestInstallPermission()
+            return
+        }
+        // 2. Файл уже скачан — запускаем системную установку.
+        if (st.state == "ready") {
+            startInstallFromDialog()
+            return
+        }
+        if (!st.available) {
+            Toast.makeText(this, "Обновление сейчас недоступно — попробуйте проверить позже", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 3. Скачиваем APK с прогрессом в диалоге.
+        dialogDownloading = true
+        dialogPolling = true
+        val version = st.latestVersion ?: ""
+        dialogPositiveButton?.isEnabled = false
+        dialogPositiveButton?.text = "Скачиваю…"
+        dialogNegativeButton?.isEnabled = false
+        updateDialog?.let { if (it.isShowing) it.setCancelable(false) }
+        dialogProgressBar?.visibility = View.VISIBLE
+        dialogProgressBar?.progress = 0
+        dialogStatusText?.visibility = View.VISIBLE
+        dialogStatusText?.text = "Скачивание… 0%"
+        upd.downloadUpdate()
+        pollDownloadProgress()
+    }
+
+    private fun pollDownloadProgress() {
+        if (!dialogPolling) return
+        val st = engine.updateManager.state
+        when (st.state) {
+            "downloading" -> {
+                dialogProgressBar?.progress = st.progress
+                dialogStatusText?.text = "Скачивание… ${st.progress}%"
+                uiHandler.postDelayed({ pollDownloadProgress() }, 300)
+            }
+            "ready" -> {
+                dialogDownloading = false
+                dialogPolling = false
+                dialogProgressBar?.progress = 100
+                dialogStatusText?.text = "Проверено. Запускаем установку…"
+                startInstallFromDialog()
+            }
+            "error" -> {
+                dialogDownloading = false
+                dialogPolling = false
+                dialogProgressBar?.visibility = View.GONE
+                dialogStatusText?.text = "Ошибка: ${st.error ?: "не удалось скачать обновление"}"
+                dialogPositiveButton?.isEnabled = true
+                dialogPositiveButton?.text = "Повторить"
+                dialogNegativeButton?.isEnabled = true
+                updateDialog?.let { if (it.isShowing) it.setCancelable(true) }
+            }
+            else -> uiHandler.postDelayed({ pollDownloadProgress() }, 300)
+        }
+    }
+
+    private fun startInstallFromDialog() {
+        engine.updateManager.installUpdate()
+        val st = engine.updateManager.state
+        if (st.state == "installing" || st.state == "need_permission") {
+            // Системное окно подтверждения установки открывается само; наш диалог закрываем.
+            dialogPolling = false
+            dialogDownloading = false
+            updateDialog?.dismiss()
+            updateDialog = null
+            if (st.state == "need_permission") {
+                Toast.makeText(this, "Разрешите установку обновлений для «Садка» в настройках и вернитесь в приложение", Toast.LENGTH_LONG).show()
+            }
+        } else if (st.state == "error") {
+            dialogDownloading = false
+            dialogPolling = false
+            dialogStatusText?.text = "Ошибка: ${st.error ?: "не удалось запустить установку"}"
+            dialogPositiveButton?.isEnabled = true
+            dialogPositiveButton?.text = "Повторить"
+            dialogNegativeButton?.isEnabled = true
+            updateDialog?.let { if (it.isShowing) it.setCancelable(true) }
+        }
+    }
+
+    // =========================================================================
+    //  WebView: прогресс, ошибки, разрешения, back
+    // =========================================================================
 
     private fun hideProgress() {
         progress.visibility = View.GONE
@@ -179,6 +411,11 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        val dialog = updateDialog
+        if (dialog != null && dialog.isShowing) {
+            dismissUpdateDialog()
+            return
+        }
         if (::webView.isInitialized && webView.canGoBack()) {
             webView.goBack()
         } else {
@@ -188,6 +425,14 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        dialogPolling = false
+        uiHandler.removeCallbacksAndMessages(null)
+        try {
+            updateDialog?.dismiss()
+            updateDialog = null
+        } catch (e: Exception) {
+            // ignore
+        }
         try {
             if (::webView.isInitialized) {
                 webView.stopLoading()

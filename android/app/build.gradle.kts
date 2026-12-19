@@ -13,7 +13,7 @@ val keystoreProps = Properties().apply {
 
 // Версия приложения: из gradle.properties; можно переопределить через -PversionName=... -PversionCode=...
 val appVersionName: String = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() }
-    ?: (project.findProperty("SADOK_VERSION_NAME") as String?) ?: "1.1.0"
+    ?: (project.findProperty("SADOK_VERSION_NAME") as String?) ?: "1.1"
 val appVersionCode: Int = (project.findProperty("versionCode") as String?)?.toIntOrNull()
     ?: (project.findProperty("SADOK_VERSION_CODE") as String?)?.toIntOrNull() ?: 1
 

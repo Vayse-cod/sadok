@@ -178,6 +178,42 @@ class UpdateManager(private val engine: Engine) {
         }
     }
 
+    @Volatile
+    private var launchCheckedAtMs: Long = 0L
+
+    /**
+     * Проверка обновлений при запуске приложения (как в основном приложении автора):
+     * не чаще раза в 5 минут на процесс; если сервис только что проверял GitHub — используем его результат.
+     * При наличии новой версии MainActivity показывает диалог «Доступно обновление …».
+     */
+    fun checkOnLaunch(): State {
+        val now = System.currentTimeMillis()
+        if (now - launchCheckedAtMs < 5 * 60 * 1000L) return state
+        launchCheckedAtMs = now
+        val last = prefs.getLong("last_check_ms", 0L)
+        if (last > 0 && now - last < 60 * 1000L) return state
+        return try {
+            checkForUpdate(force = true)
+            state
+        } catch (e: Exception) {
+            Log.w(TAG, "Проверка обновлений при запуске: ${e.message}")
+            state
+        }
+    }
+
+    /** Разрешена ли установка обновлений из этого приложения (настройки Android). */
+    fun canInstallPackages(): Boolean = try {
+        context.packageManager.canRequestPackageInstalls()
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Открыть системный экран «Установка неизвестных приложений» для «Садка». */
+    fun requestInstallPermission() {
+        setState(persist = true) { it.copy(state = "need_permission", error = null) }
+        launchPermissionSettings()
+    }
+
     fun checkForUpdate(force: Boolean = true): JsonObject {
         val now = Instant.now()
         val lastMs = prefs.getLong("last_check_ms", 0L)
