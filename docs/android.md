@@ -2,7 +2,7 @@
 
 **Автономное приложение для телефона: компьютер для работы не нужен.** Весь движок — библиотека из 118 растений, погода, рекомендации, автополив, напоминания, база данных, управление контроллерами ESP32 (локально по HTTP или удалённо через MQTT-брокер, когда телефон в городе) — работает на самом Android-устройстве.
 
-- **Готовый APK:** [`dist/Sadok-1.5.apk`](../dist/Sadok-1.5.apk) (релиз `v1.5`, ~5 МБ) · [GitHub Releases](https://github.com/Vayse-cod/sadok/releases/latest)
+- **Готовый APK:** [`dist/Sadok-1.5.apk`](../dist/Sadok-1.5.apk) (релиз `v1.5`, ~6 МБ) · [GitHub Releases](https://github.com/Vayse-cod/sadok/releases/latest)
 - **Репозиторий:** <https://github.com/Vayse-cod/sadok>
 - **Требования:** Android 8.0+ (minSdk 26), targetSdk 35; для локального управления — Wi-Fi 2,4 ГГц у ESP32 и телефона, для удалённого — интернет у ESP32 и телефона и MQTT-брокер.
 - **Разрешения:** интернет (погода Open-Meteo, обновления GitHub, MQTT-ретранслятор), доступ к сети/Wi-Fi, foreground-сервис, уведомления (напоминания и обновления), установка обновлений (`REQUEST_INSTALL_PACKAGES`).

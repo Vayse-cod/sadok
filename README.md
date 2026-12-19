@@ -3,7 +3,7 @@
 **Автономное Android-приложение: компьютер не нужен.** Библиотека из 118 культур, погодные рекомендации, автополив, напоминания с чек-листом дел, база данных и управление контроллерами ESP32 работают на телефоне. Установил APK — и всё. Обновления публикуются в GitHub Releases и прилетают на телефон: при запуске приложение само предлагает обновиться (как в PhotoAlbum). ESP32 можно подключить и удалённо, когда телефон в городе, а сад дома — через MQTT-брокер, без телефона-сервера.
 
 - **Репозиторий:** <https://github.com/Vayse-cod/sadok> · **Релизы:** <https://github.com/Vayse-cod/sadok/releases/latest>
-- **APK:** [`dist/Sadok-1.5.apk`](dist/Sadok-1.5.apk) (релиз `v1.5`, ~5 МБ, Android 8.0+)
+- **APK:** [`dist/Sadok-1.5.apk`](dist/Sadok-1.5.apk) (релиз `v1.5`, ~6 МБ, Android 8.0+)
 - **Стек:** Kotlin (движок, уведомления, MQTT-клиент) + WebView-интерфейс + SQLite + Open-Meteo + ESP32 (Arduino)
 - **Подробно:** [`docs/android.md`](docs/android.md) · удалённое управление ESP32 — [`docs/remote.md`](docs/remote.md)
 
