@@ -24,10 +24,11 @@ PLANTS_DST = ASSETS_DIR / "plants"
 WEB_DST = ASSETS_DIR / "web"
 AGRO_DST = ASSETS_DIR / "agro"
 AGRO_CROPS_NAME = "crops_ru.json"
+AGRO_REQ_SRC = ROOT / "backend" / "app" / "data" / "agro_requirements.json"
 
 GROUP_IDS = {
     "fruit_trees", "berry_plants", "southern_crops", "vines", "vegetables", "field_crops",
-    "herbs", "ornamental_shrubs", "perennials", "annuals",
+    "herbs", "ornamental_shrubs", "conifers", "perennials", "annuals", "houseplants",
 }
 
 # Названия групп для ассета знаний агронома (agro/crops_ru.json).
@@ -40,8 +41,10 @@ GROUP_NAMES = {
     "field_crops": "Полевые культуры",
     "herbs": "Зелень и пряные травы",
     "ornamental_shrubs": "Декоративные кустарники",
+    "conifers": "Хвойные растения",
     "perennials": "Многолетние цветы",
     "annuals": "Цветущие однолетники",
+    "houseplants": "Комнатные растения",
 }
 GROUP_ORDER = list(GROUP_NAMES)
 
@@ -136,6 +139,44 @@ def build_agro_crops_output() -> bytes:
             pid = c.get("plant_id")
             if pid:
                 labels_by_plant.setdefault(pid, []).append(c["label"])
+    req_crops: dict = {}
+    if AGRO_REQ_SRC.is_file():
+        req_crops = json.loads(AGRO_REQ_SRC.read_text(encoding="utf-8")).get("crops", {})
+
+    def ph_label(pmin: float | None, pmax: float | None) -> str:
+        if pmin is None or pmax is None:
+            return ""
+        mid = (pmin + pmax) / 2.0
+        if mid < 5.6:
+            return "кислая"
+        if mid < 6.4:
+            return "слабокислая"
+        if mid < 7.3:
+            return "нейтральная"
+        if mid < 8.0:
+            return "слабощелочная"
+        return "щелочная"
+
+    def requirements_for(p: dict) -> dict | None:
+        r = req_crops.get(p.get("id", ""))
+        if not r:
+            return None
+        water = p.get("water") or {}
+        return {
+            "ph_min": r.get("ph_min"), "ph_max": r.get("ph_max"),
+            "ph_label": ph_label(r.get("ph_min"), r.get("ph_max")),
+            "moisture_need": water.get("need", ""),
+            "drainage": r.get("drainage", ""),
+            "drought_tolerance": r.get("drought_tolerance", ""),
+            "waterlogging_tolerance": r.get("waterlogging_tolerance", ""),
+            "wind_tolerance": r.get("wind_tolerance", ""),
+            "frost_c": p.get("frost_tolerance_c"),
+            "heat_c": p.get("heat_sensitive_above_c"),
+            "moisture_note": r.get("moisture_note", ""),
+            "weather_note": r.get("weather_note", ""),
+            "care_tip": r.get("care_tip", ""),
+            "subtypes": list(r.get("subtypes", [])),
+        }
 
     def issue(it: dict) -> dict:
         return {
@@ -160,7 +201,10 @@ def build_agro_crops_output() -> bytes:
             "group": p.get("group", ""),
             "group_name": GROUP_NAMES.get(p.get("group", ""), p.get("group", "")),
             "summary": p.get("summary", ""),
+            "photo": p.get("photo", ""),
+            "photo_credit": p.get("photo_credit", ""),
             "photo_classes": labels_by_plant.get(p.get("id", ""), []),
+            "requirements": requirements_for(p),
             "care": {
                 "watering": care.get("watering", ""),
                 "pruning": care.get("pruning", {"when_months": [], "how": ""}),

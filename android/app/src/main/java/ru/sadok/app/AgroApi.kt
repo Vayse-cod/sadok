@@ -101,6 +101,7 @@ fun Engine.agroDiagnose(imageDataUrl: String, thumbDataUrl: String, mode: AgroMo
     val agroClass = best.agroClass
     val link = AgroKnowledge.libraryLink(agroClass, library)
     val diag = AgroKnowledge.diagnosisJson(agroClass, inf.confidence, top, link, inf.confident)
+    link?.plantId?.let { pid -> agroCropBase.find(pid)?.requirements?.let { diag.add("requirements", gson.toJsonTree(it)) } }
     diag.add("plan", agroPlanFor(agroClass, mode, now))
     diag.addProperty("mode", mode.key)
     diag.addProperty("source", "photo")
@@ -129,9 +130,12 @@ fun Engine.agroCropsList(): JsonObject {
                 "latin" to c.latin,
                 "group" to c.group,
                 "group_name" to c.groupName,
+                "photo" to c.photo,
+                "photo_credit" to c.photoCredit,
                 "photo_classes_count" to c.photoClasses.size,
                 "diseases_count" to c.diseases.size,
                 "pests_count" to c.pests.size,
+                "subtypes_count" to (c.requirements?.subtypes?.size ?: 0),
             ),
         )
     }
@@ -188,6 +192,9 @@ fun Engine.agroCropResult(plantId: String, kind: String, issueName: String?, mod
     res.addProperty("condition", if (isHealthy) "Здоровое растение" else klass.condition)
     res.addProperty("mode", mode.key)
     res.addProperty("feed_tip", built.feedTip)
+    res.addProperty("crop_photo", crop.photo)
+    res.addProperty("crop_photo_credit", crop.photoCredit)
+    crop.requirements?.let { res.add("requirements", gson.toJsonTree(it)) }
     res.add("plan", agroPlanFor(klass, mode, now, built.feedTip))
     val thumb = ""
     res.addProperty("thumb", thumb)

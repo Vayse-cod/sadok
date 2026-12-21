@@ -151,7 +151,7 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
             seasonalMonths = seasonalMonths, pruningMonths = p.care.pruning.whenMonths,
             diseasesCount = p.diseases.size, pestsCount = p.pests.size,
             diseases = p.diseases.map { it.name }, pests = p.pests.map { it.name },
-            watering = p.care.watering, imageEmoji = GROUP_ICONS[p.group] ?: "🌱",
+            watering = p.care.watering, imageEmoji = GROUP_ICONS[p.group] ?: "🌱", photo = p.photo,
         )
     }
 
@@ -173,7 +173,7 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
 
         val GROUP_IDS: Set<String> = setOf(
             "fruit_trees", "berry_plants", "southern_crops", "vines", "vegetables", "field_crops",
-            "herbs", "ornamental_shrubs", "perennials", "annuals",
+            "herbs", "ornamental_shrubs", "conifers", "perennials", "annuals", "houseplants",
         )
 
         val GROUPS: List<GroupDef> = listOf(
@@ -184,9 +184,11 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
             GroupDef("vegetables", "Овощные культуры", "🥕", "Томаты, огурцы, корнеплоды, капуста, бахчевые, бобовые"),
             GroupDef("field_crops", "Полевые культуры", "🌾", "Зерновые, зернобобовые, масличные, технические и кормовые"),
             GroupDef("herbs", "Зелень и пряные травы", "🌿", "Укроп, петрушка, базилик, мята, салат, лекарственные травы"),
-            GroupDef("ornamental_shrubs", "Декоративные кустарники", "🌹", "Розы, гортензии, сирень, хвойные"),
+            GroupDef("ornamental_shrubs", "Декоративные кустарники", "🌹", "Розы, гортензии, сирень, барбарис, рододендрон"),
+            GroupDef("conifers", "Хвойные растения", "🌲", "Ели, сосны, можжевельники, туи, пихты, лиственницы, тис"),
             GroupDef("perennials", "Многолетние цветы", "🌸", "Пионы, флоксы, ирисы, хосты, лаванда"),
             GroupDef("annuals", "Цветущие однолетники", "🌺", "Петунии, бархатцы, циннии, пеларгонии"),
+            GroupDef("houseplants", "Комнатные растения", "🪴", "Фикус, монстера, орхидеи, сансевиерия, суккуленты"),
         )
 
         val GROUP_ICONS: Map<String, String> = GROUPS.associate { it.id to it.icon }
@@ -218,7 +220,7 @@ class PlantLibrary(private val assets: AssetManager, private val gson: Gson) {
         val GROUP_FROST_DEFAULT_C: Map<String, Double> = mapOf(
             "fruit_trees" to -3.0, "berry_plants" to -2.0, "southern_crops" to 0.0, "vines" to -2.0,
             "vegetables" to 0.0, "field_crops" to -3.0, "herbs" to -1.0, "ornamental_shrubs" to -2.0,
-            "perennials" to -2.0, "annuals" to 1.0,
+            "conifers" to -5.0, "perennials" to -2.0, "annuals" to 1.0, "houseplants" to 3.0,
         )
 
         fun frostActiveThreshold(plant: Plant): Double =

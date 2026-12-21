@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 96 96" width="96" height="96">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef7ea"/>
+      <stop offset="1" stop-color="#e1f1dd"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f8494"/>
+      <stop offset="1" stop-color="#1d5d6b"/>
+    </linearGradient>
+    <linearGradient id="pageL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".7" stop-color="#f3f6ef"/>
+      <stop offset="1" stop-color="#d2e3cd"/>
+    </linearGradient>
+    <linearGradient id="pageR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".7" stop-color="#f3f6ef"/>
+      <stop offset="1" stop-color="#d2e3cd"/>
+    </linearGradient>
+    <linearGradient id="leafA" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#2e7d32"/>
+      <stop offset="1" stop-color="#58b65e"/>
+    </linearGradient>
+    <linearGradient id="leafB" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#1f5c23"/>
+      <stop offset="1" stop-color="#2e7d32"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3ab45"/>
+      <stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <rect id="backdrop" x="4" y="4" width="88" height="88" rx="26" fill="url(#bg)"/>
+  <ellipse cx="48" cy="84.5" rx="32" ry="3" fill="#1f5c23" fill-opacity=".12"/>
+  <g id="plant">
+    <path d="M47 50C39 36 47 18 67 12Z" fill="url(#leafA)"/>
+    <path d="M47 50L67 12C71 30 65 46 47 50Z" fill="url(#leafB)"/>
+    <path d="M47 50C47 37 40 27 29 23Z" fill="url(#leafB)"/>
+    <path d="M47 50L29 23C27 34 34 46 47 50Z" fill="url(#leafA)"/>
+    <path d="M53 38.6L48 30.5M57 31L53.5 22.9M53 38.6L62.2 36.8M57 31L65.1 28.3" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M47 50L67 12M47 50L29 23" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+  <g id="book">
+    <path d="M13 50Q13 47 15.8 45.9Q30 40.5 48 52Q66 40.5 80.2 45.9Q83 47 83 50V73Q83 76 80.2 74.9Q66 69.5 48 82Q30 69.5 15.8 74.9Q13 76 13 73Z" fill="url(#cover)"/>
+    <path d="M17 43Q33 37 48 49V78Q33 66 17 72Z" fill="url(#pageL)"/>
+    <path d="M79 43Q63 37 48 49V78Q63 66 79 72Z" fill="url(#pageR)"/>
+    <path d="M23 49Q33 45 42 54M23 54Q33 50 42 59M23 59Q33 55 42 64" fill="none" stroke="#c1d7bc" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M70.5 40.8L77.5 42.1V60L74 56.5L70.5 60Z" fill="url(#ribbon)"/>
+  </g>
+</svg>

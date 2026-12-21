@@ -4,14 +4,16 @@
 /* ============================================================
    1. КОНСТАНТЫ И УТИЛИТЫ
    ============================================================ */
-const TABS = ['today', 'agronom', 'library', 'garden', 'water', 'settings'];
+const TABS = ['today', 'settings'];
 const TAB_META = {
-  today: { icon: '🏡', label: 'Сегодня' },
-  agronom: { icon: '🩺', label: 'Агроном' },
-  library: { icon: '📚', label: 'Библиотека' },
-  garden: { icon: '🌱', label: 'Мой сад' },
-  water: { icon: '💧', label: 'Полив' },
+  today: { icon: '🏡', label: 'Главная' },
   settings: { icon: '⚙️', label: 'Настройки' },
+};
+// Подстраницы главной: открываются плашками, с кнопкой возврата на главную (вкладка «Главная» остаётся активной)
+const SUBPAGE_META = {
+  library: { icon: '📚', label: 'Библиотека растений' },
+  agronom: { icon: '🩺', label: 'Агроном' },
+  garden: { icon: '🌱', label: 'Мой сад' },
 };
 const CAT_ICONS = {
   frost: '❄️', heat: '🔥', watering: '💧', soil: '🌱', sensor: '📡', disease: '🦠', pest: '🐛',
@@ -286,7 +288,8 @@ function renderShell() {
 }
 
 function setActiveTab(tab) {
-  $$('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  const active = TABS.includes(tab) ? tab : 'today';
+  $$('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === active));
 }
 
 function updateChrome() {
@@ -371,8 +374,18 @@ async function handleHash() {
     return;
   }
   closeDetailDom();
-  const tab = TABS.includes(raw) ? raw : 'today';
+  let tab = 'today';
+  if (TABS.includes(raw)) tab = raw;
+  else if (SUBPAGE_META[raw]) tab = raw;
   await showTab(tab);
+}
+
+function subnavHtml(tab) {
+  const m = SUBPAGE_META[tab] || { icon: '', label: '' };
+  return `<div class="subnav">
+    <button type="button" class="subnav-back" data-action="go" data-tab="today"><span class="subnav-arrow" aria-hidden="true">‹</span> Главная</button>
+    <span class="subnav-title">${esc(m.icon)} ${esc(m.label)}</span>
+  </div>`;
 }
 
 function loadingHtml(tab) {
@@ -396,12 +409,14 @@ async function showTab(tab, { silent = false, keepScroll = false, force = false 
     else if (tab === 'agronom') { await loadAgroTab(); html = agronomHtml(); }
     else if (tab === 'library') { await loadLibrary(force); html = libraryHtml(); }
     else if (tab === 'garden') { await loadGardenTab(); html = gardenHtml(); }
-    else if (tab === 'water') { await loadWaterTab(); html = waterHtml(); }
     else if (tab === 'settings') { await loadSettingsTab(); html = settingsHtml(); }
+    if (SUBPAGE_META[tab] && tab !== 'agronom') html = subnavHtml(tab) + html;
     view.innerHTML = html;
+    view.classList.remove('view-enter');
+    void view.offsetWidth;
+    view.classList.add('view-enter');
     if (tab === 'library') renderLibraryList();
     updateChrome();
-    if (tab === 'water') scheduleWaterPoll();
     if (tab === 'settings') startUpdatePoll();
     if (keepScroll) requestAnimationFrame(() => window.scrollTo(0, y));
     else if (!silent) window.scrollTo(0, 0);
@@ -450,13 +465,12 @@ async function loadRelay() {
 }
 
 async function loadToday(force = false) {
-  const [advice, overview, upd, rem, relay] = await Promise.all([
-    api('/advice'), api('/watering/overview'), api('/update/status').catch(() => null), api('/reminders').catch(() => null), api('/relay').catch(() => null),
+  const [advice, overview, upd, rem] = await Promise.all([
+    api('/advice'), api('/watering/overview'), api('/update/status').catch(() => null), api('/reminders').catch(() => null),
   ]);
   state.advice = advice;
   state.overview = overview;
   state.reminders = rem || null;
-  state.relay = relay || null;
   if (upd) state.update = upd;
   state.locationKnown = true;
   state.locationName = advice.location ? advice.location.name : null;
@@ -476,10 +490,9 @@ async function loadLibrary(force = false) {
 }
 
 async function loadGardenTab() {
-  const [garden, log, zones] = await Promise.all([api('/garden'), api('/care-log?limit=60'), api('/zones')]);
+  const [garden, log] = await Promise.all([api('/garden'), api('/care-log?limit=60')]);
   state.garden = garden.items;
   state.careLog = log.items;
-  state.zones = zones.zones;
 }
 
 async function loadWaterTab() {
@@ -490,11 +503,10 @@ async function loadWaterTab() {
 }
 
 async function loadSettingsTab() {
-  const [settings, events, upd, relay] = await Promise.all([api('/settings'), api('/events?limit=40'), api('/update/status').catch(() => null), api('/relay').catch(() => null)]);
+  const [settings, events, upd] = await Promise.all([api('/settings'), api('/events?limit=40'), api('/update/status').catch(() => null)]);
   state.settings = settings;
   state.events = events.events;
   if (upd) state.update = upd;
-  state.relay = relay || null;
   state.locationKnown = true;
   state.locationName = settings.location ? settings.location.name : null;
   state.nativeMode = !!settings.native_server;
@@ -707,48 +719,51 @@ window.addEventListener('focus', async () => {
 
 function weatherHtml(advice) {
   if (!advice.location) {
-    return `<div class="empty"><div class="empty-ico">📍</div><h3>Укажите место сада</h3>
-      <p>Без координат не получится показать прогноз погоды и дать рекомендации по поливу, обработкам и укрытию.</p>
-      <button class="btn btn-primary mt12" data-action="go" data-tab="settings">Открыть настройки</button></div>`;
+    return `<section class="wx-compact wx-compact-empty">
+      <div class="wx-main">
+        <div class="wx-emoji" aria-hidden="true">📍</div>
+        <div class="wx-empty-text"><b>Укажите место сада</b><span class="small muted">Покажем погоду и подскажем дела по сезону</span></div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="go" data-tab="settings">Указать</button>
+      </div>
+    </section>`;
   }
   const w = advice.weather;
   if (!w) {
-    return `<div class="card"><div class="row between"><h3>🌤️ Прогноз погоды</h3><span class="badge b-p2">недоступен</span></div>
-      <p class="muted mt8">${esc((advice.weather_info && advice.weather_info.error) || 'Не удалось получить прогноз.')}</p>
-      <p class="small muted mt8">Рекомендации по погоде временно не рассчитываются, но советы по датчикам и календарю работают.</p>
-      <button class="btn btn-secondary btn-sm mt12" data-action="refresh-weather">Повторить запрос</button></div>`;
+    return `<section class="wx-compact wx-compact-empty">
+      <div class="wx-main">
+        <div class="wx-emoji" aria-hidden="true">🌤️</div>
+        <div class="wx-empty-text"><b>Прогноз недоступен</b><span class="small muted">${esc((advice.weather_info && advice.weather_info.error) || 'Нет связи с Open-Meteo')}</span></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-weather">Повторить</button>
+      </div>
+    </section>`;
   }
   const cur = w.current || {};
   const daily = w.daily || [];
   const d0 = daily[0] || {};
-  const days = daily.slice(0, 7).map((d, i) => {
+  const days = daily.slice(0, 4).map((d, i) => {
     const label = i === 0 ? 'Сегодня' : weekdayShort(d.date);
     const pop = d.precip_prob_max || 0;
-    return `<div class="wday"><div class="d">${label}</div><div class="e">${esc(d.emoji || '🌡️')}</div>
-      <div class="t">${fmtTemp(d.temp_max)} <small>${fmtTemp(d.temp_min)}</small></div>
-      <div class="p">${pop >= 20 ? '💧 ' + Math.round(pop) + '%' : ''}</div></div>`;
+    return `<div class="wx-mini-day"><span class="wx-mini-dn">${label}</span><span class="wx-mini-ico" aria-hidden="true">${esc(d.emoji || '🌡️')}</span><span class="wx-mini-t">${fmtTemp(d.temp_max)} <small>${fmtTemp(d.temp_min)}</small></span>${pop >= 20 ? `<span class="wx-mini-pop">💧${Math.round(pop)}%</span>` : ''}</div>`;
   }).join('');
-  const staleNote = w.stale
-    ? `<div class="weather-stale">⚠️ Прогноз устарел${w.fetched_at ? ' (данные от ' + esc(fmtDateTime(w.fetched_at)) + ')' : ''}. ${esc((advice.weather_info && advice.weather_info.error) || 'Нет свежих данных.')}</div>`
+  const stale = w.stale
+    ? `<div class="wx-stale">⚠️ Прогноз устарел${w.fetched_at ? ' (' + esc(fmtDateTime(w.fetched_at)) + ')' : ''}</div>`
     : '';
-  return `<section class="weather-hero" aria-label="Погода">
-    <div class="weather-top">
-      <div style="min-width:0">
-        <div class="weather-loc">📍 ${esc((advice.location && advice.location.name) || 'Сад')}</div>
-        <div class="weather-now"><span class="weather-temp">${fmtTemp(cur.temperature)}</span><span class="weather-desc">${esc(cur.description || '')}<br><span style="font-weight:500;opacity:.85;font-size:12px">ощущается ${fmtTemp(cur.feels_like)}</span></span></div>
+  return `<section class="wx-compact${w.stale ? ' is-stale' : ''}" aria-label="Погода">
+    <div class="wx-main">
+      <div class="wx-emoji" aria-hidden="true">${esc(cur.emoji || '🌡️')}</div>
+      <div class="wx-now">
+        <div class="wx-temp">${fmtTemp(cur.temperature)}</div>
+        <div class="wx-desc">${esc(cur.description || 'Погода')}<span class="wx-feel"> ощущается ${fmtTemp(cur.feels_like)}</span></div>
       </div>
-      <div class="weather-emoji" aria-hidden="true">${esc(cur.emoji || '🌡️')}</div>
+      <div class="wx-side">
+        <div class="wx-loc">📍 ${esc((advice.location && advice.location.name) || 'Сад')}</div>
+        <div class="wx-meta">💨 ${fmtNum(cur.wind_speed, 1)} м/с · 💧 ${fmtNum(cur.humidity)}%</div>
+      </div>
+      <button type="button" class="wx-refresh" data-action="refresh-weather" aria-label="Обновить погоду" title="Обновить погоду">↻</button>
     </div>
-    <div class="weather-meta">
-      <span>💨 ${fmtNum(cur.wind_speed, 1)} м/с</span><span>💧 влажность ${fmtNum(cur.humidity)}%</span><span>☁️ ${fmtNum(cur.cloud_cover)}%</span>
-      ${d0.sunrise ? `<span>🌅 ${timeOfNaive(d0.sunrise)}</span>` : ''}${d0.sunset ? `<span>🌇 ${timeOfNaive(d0.sunset)}</span>` : ''}
-    </div>
-    <div class="weather-days">${days}</div>
-    ${staleNote}
-    <div class="row between" style="margin-top:9px;position:relative;z-index:1">
-      <span class="weather-note">Open-Meteo · обновлено ${esc(fmtTime(w.fetched_at))}</span>
-      <button class="btn btn-sm" style="background:rgba(255,255,255,.16);color:#fff;padding:4px 10px;font-size:12px" data-action="refresh-weather">↻ Обновить</button>
-    </div>
+    <div class="wx-days">${days}</div>
+    ${stale}
+    <div class="wx-foot"><span>Open-Meteo · ${esc(fmtTime(w.fetched_at))}</span>${d0.sunrise ? `<span>🌅 ${timeOfNaive(d0.sunrise)}</span>` : ''}${d0.sunset ? `<span>🌇 ${timeOfNaive(d0.sunset)}</span>` : ''}</div>
   </section>`;
 }
 
@@ -805,34 +820,69 @@ function adviceListHtml(recs) {
     <button class="btn btn-secondary btn-block mt8" id="advice-more-btn" data-action="show-more-advice">Показать ещё ${restCount} ${plural(restCount, 'рекомендацию', 'рекомендации', 'рекомендаций')}</button>`;
 }
 
+function plantPhotoSrc(p) {
+  const ph = p && typeof p.photo === 'string' ? p.photo.trim() : '';
+  return /^img\/plants\/[a-z0-9_\-]+\.(jpg|jpeg|png|webp)$/.test(ph) ? '/static/' + encodeURI(ph) : '';
+}
+
+function plantThumbHtml(p, cls = '') {
+  const src = plantPhotoSrc(p);
+  if (src) return `<img class="plant-photo ${cls}" loading="lazy" decoding="async" src="${src}" alt="${esc((p && p.name) || 'Растение')}">`;
+  return `<span class="plant-emoji ${cls}" aria-hidden="true">${esc((p && p.image_emoji) || '🌱')}</span>`;
+}
+
+function homeHeroHtml(advice) {
+  const loc = advice && advice.location && advice.location.name;
+  const todayLabel = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+  return `<section class="home-hero">
+    <img class="home-hero-art" src="/static/img/ui/hero_botanical.svg" alt="" aria-hidden="true">
+    <div class="home-hero-body">
+      <div class="home-hero-greet">🌿 Садок · ${esc(todayLabel)}</div>
+      <h1 class="home-hero-title">Ваш сад под присмотром</h1>
+      <div class="home-hero-meta">${loc ? `📍 ${esc(loc)}` : '📍 Укажите место сада в настройках'}</div>
+    </div>
+  </section>`;
+}
+
+function homeTilesHtml() {
+  const tiles = [
+    { tab: 'library', cls: 'tile-library', icon: '/static/img/ui/tile_library.svg', emoji: '📚', title: 'Библиотека растений', sub: 'Все культуры России: уход, болезни, вредители и фото' },
+    { tab: 'agronom', cls: 'tile-agronom', icon: '/static/img/ui/tile_agronom.svg', emoji: '🩺', title: 'Агроном', sub: 'Фото-диагностика, подбор по культуре и план по погоде' },
+    { tab: 'garden', cls: 'tile-garden', icon: '/static/img/ui/tile_garden.svg', emoji: '🌱', title: 'Мой сад', sub: 'Ваши растения, дела на сегодня и журнал ухода' },
+  ];
+  return `<nav class="home-tiles" aria-label="Разделы">
+    ${tiles.map((t, i) => `<button type="button" class="home-tile ${t.cls}" style="--i:${i}" data-action="go" data-tab="${t.tab}">
+      <span class="home-tile-art"><span class="home-tile-emoji" aria-hidden="true">${t.emoji}</span><img src="${t.icon}" alt="" aria-hidden="true" loading="eager" onerror="this.remove()"></span>
+      <span class="home-tile-body"><span class="home-tile-title">${esc(t.title)}</span><span class="home-tile-sub">${esc(t.sub)}</span></span>
+      <span class="home-tile-go" aria-hidden="true">›</span>
+    </button>`).join('')}
+  </nav>`;
+}
+
 function todayHtml() {
-  const advice = state.advice;
-  const ov = state.overview;
-  // карточку «Укажите место сада» не дублируем, если выше уже показан блок-приглашение
+  const advice = state.advice || {};
   let recs = advice.recommendations || [];
   if (!advice.location) recs = recs.filter((c) => c.rule !== 'setup_location');
   const bp = {};
   recs.forEach((c) => { bp[c.priority] = (bp[c.priority] || 0) + 1; });
-  const zones = (ov && ov.zones) || [];
   const badges = [];
   if (bp['1']) badges.push(`<span class="badge b-p1">Срочно: ${bp['1']}</span>`);
   if (bp['2']) badges.push(`<span class="badge b-p2">Важно: ${bp['2']}</span>`);
   if (bp['3']) badges.push(`<span class="badge b-p3">Рекомендации: ${bp['3']}</span>`);
   if (bp['4']) badges.push(`<span class="badge b-p4">К сведению: ${bp['4']}</span>`);
   return `
+    ${homeHeroHtml(advice)}
     ${weatherHtml(advice)}
-    ${agroBannerHtml()}
+    ${homeTilesHtml()}
     ${updateBannerHtml()}
     ${state.nativeMode && (!state.server || !state.server.running || !state.server.ip) ? serverCardHtml() : ''}
-    ${zones.length ? `<div class="section-title"><h2>Зоны полива</h2><span class="sub"><a href="#water" data-action="go" data-tab="water" style="text-decoration:none;font-weight:650">Управление →</a></span></div>
-      <div class="zone-strip">${zones.map(zoneMiniHtml).join('')}</div>` : ''}
     ${remindersBlockHtml()}
     <div class="section-title"><h2>Рекомендации на сегодня</h2><span class="sub">${recs.length} ${plural(recs.length, 'совет', 'совета', 'советов')}</span></div>
     <div class="advice-summary">${badges.join('')}</div>
     <div class="mt12" id="advice-list">
       ${recs.length ? adviceListHtml(recs) : `<div class="empty"><div class="empty-ico">🌿</div><h3>Срочных дел нет</h3><p>Сад под контролем. Загляните позже или проверьте прогноз.</p></div>`}
     </div>
-    <p class="small muted mt12" style="text-align:center;line-height:1.45">Рекомендации носят справочный характер. Препараты применяйте строго по инструкции производителя, соблюдайте сроки ожидания и меры безопасности.</p>`;
+    <p class="small muted mt12" style="text-align:center;line-height:1.45">Рекомендации носят справочный характер. Препараты применяйте строго по инструкции производителя, соблюдайте сроки ожидания до сбора урожая и меры безопасности.</p>`;
 }
 
 function reminderMetaHtml(t) {
@@ -947,7 +997,7 @@ function filteredPlants() {
 function plantCardHtml(p) {
   const tags = (p.tags || []).slice(0, 3).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
   return `<button class="plant-card" data-action="open-plant" data-id="${esc(p.id)}">
-    <div class="plant-emoji" aria-hidden="true">${esc(p.image_emoji || '🌱')}</div>
+    ${plantThumbHtml(p, 'pc-photo')}
     <div class="pc-body">
       <h3>${esc(p.name)} <span class="latin">${esc(p.latin)}</span></h3>
       <div class="pc-sum">${esc(p.summary)}</div>
@@ -1029,9 +1079,10 @@ function detailHtml(p) {
       <button class="btn btn-primary btn-sm" data-action="add-plant" data-id="${esc(p.id)}">＋ В сад</button>
     </div>
     <div class="detail-body">
-      <div class="detail-hero">
-        <div class="plant-emoji" aria-hidden="true">${esc(p.image_emoji || '🌱')}</div>
-        <div><h1>${esc(p.name)}</h1><div class="latin">${esc(p.latin)}</div>
+      <div class="detail-hero detail-hero-photo">
+        ${plantThumbHtml(p, 'detail-photo')}
+        <div class="detail-hero-text"><h1>${esc(p.name)}</h1><div class="latin">${esc(p.latin)}</div>
+          ${p.photo_credit ? `<div class="photo-credit-line">${esc(p.photo_credit)}</div>` : ''}
           <div class="tag-row mt8">${tags}</div></div>
       </div>
       <div class="card">
@@ -1068,18 +1119,11 @@ function accHtml(icon, title, body) {
 
 /* ---------- модалка «Добавить растение в сад» ---------- */
 async function openAddPlantModal(plantId) {
-  let zones = state.zones;
-  try { zones = (await api('/zones')).zones; state.zones = zones; } catch (e) { if (e.status === 401) return; }
   const prof = state.plantDetail && state.plantDetail.id === plantId ? state.plantDetail : (state.plants || []).find((p) => p.id === plantId);
   const name = prof ? prof.name : plantId;
-  const zoneOpts = zones.length
-    ? zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join('') + '<option value="">Без зоны</option>'
-    : '<option value="">Без зоны (зоны ещё не созданы)</option>';
   openModal(`
     <div class="sheet-head"><h3>В «Мой сад»: ${esc(name)}</h3><button class="sheet-close" data-action="close-modal" aria-label="Закрыть">✕</button></div>
     <form data-form="add-plant" data-plant="${esc(plantId)}">
-      <div class="field"><label for="ap-zone">Зона полива</label><select id="ap-zone" name="zone_id">${zoneOpts}</select>
-        <span class="hint">Зона нужна, чтобы растение учитывалось в поливе и датчиках. Зоны создаются на вкладке «Полив».</span></div>
       <div class="form-grid">
         <div class="field"><label for="ap-nick">Сорт или подпись</label><input id="ap-nick" name="nickname" type="text" maxlength="80" placeholder="например, Антоновка"></div>
         <div class="field"><label for="ap-qty">Количество</label><input id="ap-qty" name="quantity" type="number" min="1" max="9999" value="1" inputmode="numeric"></div>
@@ -1095,18 +1139,16 @@ async function openAddPlantModal(plantId) {
    ============================================================ */
 function gardenHtml() {
   const items = state.garden;
-  const zones = state.zones;
   const plantCards = items.length ? items.map((it) => {
     const p = it.plant || {};
-    const zoneTxt = it.zone_id ? `<span class="badge b-ok">💧 ${esc(shortName(it.zone_name || 'Зона'))}</span>` : '<span class="badge b-neutral">без зоны</span>';
     const meta = [];
     if (it.planted_on) meta.push('посажено ' + fmtDate(it.planted_on));
     if (it.quantity > 1) meta.push(it.quantity + ' шт.');
     return `<div class="card">
       <div class="garden-item">
-        <div class="gi-emoji" aria-hidden="true">${esc(p.image_emoji || '🌱')}</div>
+        ${plantThumbHtml(p, 'gi-photo')}
         <div class="gi-body">
-          <div class="row between" style="align-items:flex-start"><h3>${esc(p.name || it.plant_id)}${it.nickname ? ` <span class="muted" style="font-weight:600">· ${esc(it.nickname)}</span>` : ''}</h3>${zoneTxt}</div>
+          <div class="row between" style="align-items:flex-start"><h3>${esc(p.name || it.plant_id)}${it.nickname ? ` <span class="muted" style="font-weight:600">· ${esc(it.nickname)}</span>` : ''}</h3></div>
           <div class="gi-sub">${esc(meta.join(' · ') || 'в саду')}</div>
           ${it.notes ? `<div class="gi-note">📝 ${esc(it.notes)}</div>` : ''}
           <div class="gi-actions">
@@ -1127,12 +1169,11 @@ function gardenHtml() {
         <div class="ev-sub">${esc(fmtDateTime(e.ts))} · ${esc((CARE_KINDS[e.kind] || CARE_KINDS.other).label)}${e.plant_name ? ' · ' + esc(e.plant_name) : ''}${e.zone_name ? ' · ' + esc(e.zone_name) : ''}${e.product ? ' · ' + esc(e.product) : ''}</div>
         ${e.note ? `<div class="ev-sub">${esc(e.note)}</div>` : ''}</div>
       <button class="btn-icon" data-action="delete-care-log" data-id="${e.id}" aria-label="Удалить запись" title="Удалить запись" style="width:32px;height:32px;font-size:14px">🗑</button>
-    </div>`).join('') : '<p class="muted small">Журнал пуст. Отмечайте выполненные рекомендации на вкладке «Сегодня» — записи появятся здесь.</p>';
+    </div>`).join('') : '<p class="muted small">Журнал пуст. Отмечайте выполненные рекомендации на главной — записи появятся здесь.</p>';
 
   return `
     <div class="section-title"><h2>Растения в саду</h2><span class="sub">${items.length} ${plural(items.length, 'позиция', 'позиции', 'позиций')}</span></div>
     ${!items.length ? plantCards : plantCards + `<button class="btn btn-secondary btn-block mt8" data-action="go" data-tab="library">＋ Добавить растение из библиотеки</button>`}
-    ${zones.length ? `<div class="card mt12 row between"><div><b>Зоны полива:</b> <span class="muted">${zones.map((z) => esc(z.name)).join(', ')}</span></div><button class="btn btn-ghost btn-sm" data-action="go" data-tab="water">Полив →</button></div>` : ''}
     <div class="section-title"><h2>Журнал ухода</h2><button class="btn btn-soft btn-sm" data-action="add-care-log">＋ Запись</button></div>
     <div class="card" id="care-log-list">${logHtml}</div>`;
 }
@@ -1140,14 +1181,9 @@ function gardenHtml() {
 async function openGardenEditModal(itemId) {
   const item = state.garden.find((x) => x.id === itemId);
   if (!item) return;
-  let zones = state.zones;
-  try { zones = (await api('/zones')).zones; state.zones = zones; } catch (e) { if (e.status === 401) return; }
-  const zoneOpts = zones.map((z) => `<option value="${z.id}" ${z.id === item.zone_id ? 'selected' : ''}>${esc(z.name)}</option>`).join('') +
-    `<option value="" ${item.zone_id ? '' : 'selected'}>Без зоны</option>`;
   openModal(`
     <div class="sheet-head"><h3>${esc((item.plant && item.plant.name) || item.plant_id)}</h3><button class="sheet-close" data-action="close-modal" aria-label="Закрыть">✕</button></div>
     <form data-form="garden-edit" data-id="${item.id}">
-      <div class="field"><label for="ge-zone">Зона полива</label><select id="ge-zone" name="zone_id">${zoneOpts}</select></div>
       <div class="form-grid">
         <div class="field"><label for="ge-nick">Сорт или подпись</label><input id="ge-nick" name="nickname" type="text" maxlength="80" value="${esc(item.nickname || '')}"></div>
         <div class="field"><label for="ge-qty">Количество</label><input id="ge-qty" name="quantity" type="number" min="1" max="9999" value="${item.quantity}" inputmode="numeric"></div>
@@ -1488,28 +1524,6 @@ function settingsHtml() {
 
     ${state.nativeMode ? serverCardHtml() : ''}
     ${state.nativeMode ? `<div id="update-card">${updatesCardHtml()}</div>` : ''}
-    ${relaySettingsCardHtml()}
-
-    <div class="section-title"><h2>Автоматика полива</h2></div>
-    <div class="card">
-      <form data-form="watering-config">
-        <label class="form-check" style="padding-top:0"><span class="fc-text">Автополив включён<span class="hint" style="display:block">Главный выключатель автоматических команд</span></span>
-          <input type="checkbox" class="switch" name="enabled" ${cfg.enabled ? 'checked' : ''}></label>
-        <div class="form-grid">
-          ${numField('min_interval_min', 'Пауза между поливами, мин', cfg.min_interval_min, { min: 0, max: 1440, hint: 'Минимум между автополивами зоны' })}
-          ${numField('settle_min', 'Ожидание отклика датчика, мин', cfg.settle_min, { min: 0, max: 240, hint: 'Пауза перед повторной проверкой влажности' })}
-          ${numField('sensor_max_age_min', 'Макс. возраст замера, мин', cfg.sensor_max_age_min, { min: 1, max: 720, hint: 'Старые данные не используются для автополива' })}
-          ${numField('rain_lookahead_hours', 'Горизонт прогноза дождя, ч', cfg.rain_lookahead_hours, { min: 1, max: 48, hint: 'На сколько часов вперёд смотрим осадки' })}
-          ${numField('rain_mm_threshold', 'Порог осадков, мм', cfg.rain_mm_threshold, { min: 0, max: 100, step: 0.5, hint: 'Ожидается больше — полив отменяется' })}
-          ${numField('rain_prob_threshold', 'Порог вероятности дождя, %', cfg.rain_prob_threshold, { min: 0, max: 100, hint: 'Вероятность выше — полив отменяется' })}
-          ${numField('max_manual_sec', 'Макс. ручной полив, сек', cfg.max_manual_sec, { min: 5, max: 3600, hint: 'Ограничение для кнопки «Полить»' })}
-          ${numField('device_max_sec', 'Макс. непрерывный полив, сек', cfg.device_max_sec, { min: 5, max: 7200, hint: 'Должен совпадать с MAX_PULSE_SEC в прошивке' })}
-          ${numField('online_timeout_sec', 'Таймаут «онлайн», сек', cfg.online_timeout_sec, { min: 30, max: 3600, hint: 'Сколько секунд без телеметрии считаем контроллер онлайн' })}
-          ${numField('command_ttl_sec', 'Срок жизни команды, сек', cfg.command_ttl_sec, { min: 15, max: 600, hint: 'Просроченная команда не выполняется' })}
-        </div>
-        <button type="submit" class="btn btn-primary">Сохранить параметры</button>
-      </form>
-    </div>
 
     ${remindersCard}
 
@@ -1522,7 +1536,7 @@ function settingsHtml() {
     <div class="section-title"><h2>О приложении</h2></div>
     <div class="card">
       <p><b>Садок</b> · версия ${esc(s.version || '1.0.0')}</p>
-      <p class="small muted mt8">Библиотека растений, персональные рекомендации по погоде и автоматический полив через ESP32. Данные хранятся локально на вашем сервере (SQLite), наружу уходят только запросы погоды в Open-Meteo.</p>
+      <p class="small muted mt8">Все культуры России (более 300), встроенный офлайн-агроном (фото-диагностика и подбор по культуре), персональные рекомендации по погоде, напоминания и «Мой сад». Данные хранятся локально на телефоне (SQLite), наружу уходят только запросы прогноза погоды (Open-Meteo) и проверка обновлений GitHub.</p>
       <p class="small muted mt8">API и документация: <a href="/docs" target="_blank" rel="noopener">/docs</a>. Инструкции — в файлах README.md и docs/ проекта.</p>
     </div>`;
 }
@@ -1970,22 +1984,20 @@ async function handleSubmit(form) {
     }
     case 'add-plant': {
       const pid = form.dataset.plant;
-      const zoneRaw = String(fd.get('zone_id') || '');
       const qty = num('quantity');
       if (!qty || qty < 1) { toast('Количество должно быть не меньше 1', 'err'); return; }
       setBusy(true);
       try {
-        await api('/garden', { method: 'POST', body: { plant_id: pid, zone_id: zoneRaw ? Number(zoneRaw) : null, nickname: String(fd.get('nickname') || '').trim(), planted_on: String(fd.get('planted_on') || '') || null, quantity: Math.round(qty), notes: String(fd.get('notes') || '').trim() } });
+        await api('/garden', { method: 'POST', body: { plant_id: pid, nickname: String(fd.get('nickname') || '').trim(), planted_on: String(fd.get('planted_on') || '') || null, quantity: Math.round(qty), notes: String(fd.get('notes') || '').trim() } });
         closeModal();
         toast('Растение добавлено в «Мой сад»', 'ok');
       } catch (e) { fail(e); }
       return;
     }
     case 'garden-edit': {
-      const id = form.dataset.id; const zoneRaw = String(fd.get('zone_id') || ''); const qty = num('quantity');
+      const id = form.dataset.id; const qty = num('quantity');
       if (!qty || qty < 1) { toast('Количество должно быть не меньше 1', 'err'); return; }
-      const body = { zone_id: zoneRaw ? Number(zoneRaw) : null, nickname: String(fd.get('nickname') || '').trim(), planted_on: String(fd.get('planted_on') || '') || null, quantity: Math.round(qty), notes: String(fd.get('notes') || '').trim() };
-      if (!zoneRaw) body.clear_zone = true;
+      const body = { nickname: String(fd.get('nickname') || '').trim(), planted_on: String(fd.get('planted_on') || '') || null, quantity: Math.round(qty), notes: String(fd.get('notes') || '').trim() };
       setBusy(true);
       try { await api('/garden/' + id, { method: 'PATCH', body }); closeModal(); toast('Сохранено', 'ok'); await showTab('garden', { silent: true, keepScroll: true }); }
       catch (e) { fail(e); }
@@ -2155,7 +2167,15 @@ document.addEventListener('visibilitychange', () => {
     showTab(state.tab, { silent: true, keepScroll: true });
   }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleWaterPoll(); });
+document.addEventListener('visibilitychange', () => {
+  // При возврате в приложение освежаем только главную (погода/дела); автополив из UI убран
+  if (!document.hidden && state.tab === 'today' && state.auth.authenticated && !state.modalOpen) {
+    loadToday(true).then(() => {
+      const view = $('#view');
+      if (state.tab === 'today' && !state.modalOpen && view && !$('.plant-detail')) { view.innerHTML = todayHtml(); updateChrome(); }
+    }).catch(() => {});
+  }
+});
 
 /* ============================================================
    12.5. АГРОНОМ: ФОТО → ДИАГНОЗ → ЛЕЧЕНИЕ/ПОДКОРМКА → ПЛАН ПО ДНЯМ
@@ -2252,6 +2272,34 @@ function agroPhotoHtml() {
   </div>`;
 }
 
+function cropPhotoSrc(photo) {
+  const ph = typeof photo === 'string' ? photo.trim() : '';
+  return /^img\/(plants|diseases)\/[a-z0-9_\-]+\.(jpg|jpeg|png|webp)$/.test(ph) ? '/static/' + encodeURI(ph) : '';
+}
+
+function agroReqHtml(req) {
+  if (!req) return '';
+  const DRAIN = { low: 'дренаж не требуется', medium: 'нужен дренаж', high: 'нужен хороший дренаж' };
+  const TOL = { low: 'низкая', medium: 'средняя', high: 'высокая' };
+  const chips = [];
+  if (req.ph_min != null && req.ph_max != null) chips.push(`pH ${fmtNum(req.ph_min, 1)}–${fmtNum(req.ph_max, 1)} · ${esc(req.ph_label || '')}`);
+  if (req.moisture_need) chips.push(`💧 влага: ${esc(WATER_LABELS[req.moisture_need] || req.moisture_need)}`);
+  if (req.drainage) chips.push(`🚿 ${esc(DRAIN[req.drainage] || req.drainage)}`);
+  if (req.drought_tolerance) chips.push(`☀️ засухоустойчивость: ${esc(TOL[req.drought_tolerance] || req.drought_tolerance)}`);
+  if (req.waterlogging_tolerance) chips.push(`🌊 застой воды: ${esc(TOL[req.waterlogging_tolerance] || req.waterlogging_tolerance)}`);
+  if (req.wind_tolerance) chips.push(`💨 ветер: ${esc(TOL[req.wind_tolerance] || req.wind_tolerance)}`);
+  if (req.frost_c != null) chips.push(`❄️ зимостойкость до ${fmtTemp(req.frost_c)}`);
+  if (req.heat_c != null) chips.push(`🔥 жара выше ${fmtTemp(req.heat_c)}`);
+  const notes = [req.moisture_note, req.weather_note, req.care_tip].filter((t) => t && String(t).trim()).map((t) => `<div class="agro-req-note">${esc(t)}</div>`).join('');
+  const subs = (req.subtypes || []).map((x) => `<div class="agro-subtype"><b>${esc(x.name)}.</b> ${esc(x.note)}</div>`).join('');
+  return `<div class="agro-req">
+    <div class="agro-req-title">🌡 Условия культуры</div>
+    <div class="agro-req-chips">${chips.map((c) => `<span class="agro-req-chip">${c}</span>`).join('')}</div>
+    ${notes}
+    ${subs ? `<div class="agro-subtypes"><div class="agro-req-title" style="margin:5px 0 2px">Виды и группы сортов</div>${subs}</div>` : ''}
+  </div>`;
+}
+
 function agroCropListHtml() {
   const a = state.agro, m = a.manual;
   const all = a.crops || [];
@@ -2268,7 +2316,9 @@ function agroCropListHtml() {
       lastGroup = c.group_name;
       html += `<div class="agro-crop-group">${esc(c.group_name)}</div>`;
     }
+    const psrc = cropPhotoSrc(c.photo);
     html += `<button type="button" class="agro-crop-item" data-action="agro-crop-select" data-id="${esc(c.id)}">
+      ${psrc ? `<img class="agro-crop-photo" loading="lazy" decoding="async" src="${psrc}" alt="">` : `<span class="agro-crop-photo agro-crop-ico" aria-hidden="true">🌿</span>`}
       <span class="agro-crop-name"><b>${esc(c.name)}</b><span class="small muted">${esc(c.latin)}</span></span>
       ${c.photo_classes_count ? `<span class="badge b-sky" title="Культуру распознаёт и фото-модель">📷 ${c.photo_classes_count}</span>` : ''}
       <span class="agro-crop-arrow" aria-hidden="true">›</span>
@@ -2305,9 +2355,13 @@ function agroManualCropHtml(c) {
         <button type="button" class="btn btn-secondary btn-sm" data-action="agro-manual-back">‹ Другая культура</button>
         ${photoBadge}
       </div>
-      <div class="agro-crop-title"><b>${esc(c.name)}</b> <span class="small muted">${esc(c.latin || '')}${c.group_name ? ' · ' + esc(c.group_name) : ''}</span></div>
+      ${(() => { const psrc = cropPhotoSrc(c.photo); return `<div class="agro-manual-head-photo">
+        ${psrc ? `<img class="agro-crop-card-photo" loading="lazy" decoding="async" src="${psrc}" alt="${esc(c.name)}">` : `<span class="agro-crop-card-photo agro-crop-ico" aria-hidden="true">🌿</span>`}
+        <div class="agro-crop-title" style="margin-top:0"><b>${esc(c.name)}</b> <span class="small muted">${esc(c.latin || '')}${c.group_name ? ' · ' + esc(c.group_name) : ''}</span>${c.photo_credit ? `<div class="small muted" style="font-size:10px;font-weight:500;margin-top:2px">${esc(c.photo_credit)}</div>` : ''}</div>
+      </div>`; })()}
       <p class="small muted agro-manual-summary">${esc(c.summary || '')}</p>
-      <div class="agro-block-title">Шаг 2 из 2 — что беспокоит?</div>
+      ${agroReqHtml(c.requirements)}
+      <div class="agro-block-title" style="margin-top:12px">Шаг 2 из 2 — что беспокоит?</div>
       <div class="agro-issue-list">
         ${agroIssueBtn('healthy', '', 'Растение здорово / общий уход', 'Профилактика, подкормка по сезону и план работ по погоде', '🌿')}
         ${diseases}${pests}
@@ -2455,7 +2509,8 @@ function agroResultHtml(r) {
   const lib = r.library || {};
   const thumb = r.thumb
     ? `<img class="agro-thumb" src="${esc(r.thumb)}" alt="">`
-    : (isLib && lib.photo ? `<img class="agro-thumb" src="/static/${encodeURI(lib.photo)}" alt="">` : '');
+    : (isLib && lib.photo ? `<img class="agro-thumb" src="/static/${encodeURI(lib.photo)}" alt="">`
+      : (isLib && cropPhotoSrc(r.crop_photo) ? `<img class="agro-thumb" src="${cropPhotoSrc(r.crop_photo)}" alt="">` : ''));
   const top = (r.top || []).filter((t) => t.label !== r.label).slice(0, 2);
   const pct = Math.round(Number(r.confidence || 0) * 100);
   const altText = top.map((t) => `${esc(t.crop)} — ${esc(t.condition)} (${Math.round(Number(t.confidence || 0) * 100)}%)`).join('; ');
@@ -2500,6 +2555,7 @@ function agroResultHtml(r) {
     ${lowNote}
     <p class="agro-summary">${esc(r.summary || '')}</p>
     ${checkLine}
+    ${agroReqHtml(r.requirements)}
     ${r.symptoms ? `<div class="agro-block"><div class="agro-block-title">🔎 Признаки</div><p class="agro-text">${esc(r.symptoms)}</p></div>` : ''}
     ${treatments.length ? `<div class="agro-block"><div class="agro-block-title">🧪 Что делать</div><ol class="steps">${treatments.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}
     ${(r.prevention || []).length ? `<div class="agro-block"><div class="agro-block-title">🛡 Профилактика</div>${agroListHtml(r.prevention, 'info-list')}</div>` : ''}
@@ -2536,7 +2592,7 @@ function agroHistoryHtml() {
 }
 
 function agronomHtml() {
-  return `${agroHeroHtml()}
+  return `${subnavHtml('agronom')}${agroHeroHtml()}
     ${agroModeHtml()}
     ${agroManualHtml()}
     ${agroErrorHtml()}

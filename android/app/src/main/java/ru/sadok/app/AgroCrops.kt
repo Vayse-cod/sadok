@@ -33,6 +33,26 @@ data class AgroIssueRec(
     val photo: String = "",
 )
 
+data class AgroSubtype(val name: String = "", val note: String = "")
+
+/** Расширенные агротребования культуры: pH, влажность/дренаж/засуха/ветер, зимостойкость/жара, подтипы. */
+data class AgroRequirements(
+    val phMin: Double? = null,
+    val phMax: Double? = null,
+    val phLabel: String = "",
+    val moistureNeed: String = "",
+    val drainage: String = "",
+    val droughtTolerance: String = "",
+    val waterloggingTolerance: String = "",
+    val windTolerance: String = "",
+    val frostC: Double? = null,
+    val heatC: Double? = null,
+    val moistureNote: String = "",
+    val weatherNote: String = "",
+    val careTip: String = "",
+    val subtypes: List<AgroSubtype> = emptyList(),
+)
+
 /** Знания агронома по одной культуре библиотеки (ассет agro/crops_ru.json, все 220+ культур). */
 data class AgroCrop(
     val id: String = "",
@@ -41,7 +61,10 @@ data class AgroCrop(
     val group: String = "",
     val groupName: String = "",
     val summary: String = "",
+    val photo: String = "",
+    val photoCredit: String = "",
     val photoClasses: List<String> = emptyList(),
+    val requirements: AgroRequirements? = null,
     val care: AgroCareBlock = AgroCareBlock(),
     val feeding: List<AgroFeedRec> = emptyList(),
     val seasonal: List<AgroSeasonalBlock> = emptyList(),
@@ -110,6 +133,23 @@ object AgroCropKnowledge {
         }
         val feedTip = feedTipForMonth(crop, month)
         val feeding = feedingTips(crop, month)
+        val req = crop.requirements
+        val reqExtra = arrayOf(
+            req?.frostC, req?.heatC, req?.phMin, req?.phMax, req?.phLabel,
+            req?.moistureNote, req?.weatherNote, req?.careTip,
+            req?.subtypes?.takeIf { it.isNotEmpty() }?.joinToString("; ") { "${it.name}: ${it.note}" },
+        )
+        fun classWith(label: String, condition: String, kind: String, summary: String, symptoms: String,
+                      treatment: List<String>, prevention: List<String>): AgroClass =
+            AgroClass(
+                label = label, crop = crop.name, cropLatin = crop.latin, plantId = crop.id,
+                condition = condition, kind = kind, summary = summary, symptoms = symptoms,
+                treatment = treatment, prevention = prevention, fertilizing = feeding, libraryAliases = emptyList(),
+                frostC = reqExtra[0] as Double?, heatC = reqExtra[1] as Double?,
+                phMin = reqExtra[2] as Double?, phMax = reqExtra[3] as Double?, phLabel = reqExtra[4] as String?,
+                moistureNote = reqExtra[5] as String?, weatherNote = reqExtra[6] as String?,
+                careTip = reqExtra[7] as String?, subtypesNote = reqExtra[8] as String?,
+            )
         if (kind == "healthy") {
             val seasonalAll = crop.seasonal.flatMap { it.tasks }.map { it.trim() }.filter { it.isNotEmpty() }
             val seasonalNow = crop.seasonal.filter { month in it.months }.flatMap { it.tasks }.map { it.trim() }.filter { it.isNotEmpty() }
@@ -121,19 +161,14 @@ object AgroCropKnowledge {
                 crop.care.mulching.trim(),
                 "Подготовка к зиме: ${crop.care.winterizing.trim()}",
             ).filter { it.length > 8 }
-            val klass = AgroClass(
+            val klass = classWith(
                 label = "lib:${crop.id}:healthy",
-                crop = crop.name,
-                cropLatin = crop.latin,
-                plantId = crop.id,
                 condition = "Здоровое растение",
                 kind = "healthy",
                 summary = crop.summary,
                 symptoms = "",
                 treatment = careSteps,
                 prevention = (seasonalPick + preventive).distinct().take(4),
-                fertilizing = feeding,
-                libraryAliases = emptyList(),
             )
             return Built(klass, feedTip, null)
         }
@@ -141,19 +176,14 @@ object AgroCropKnowledge {
         val list = if (kind == "pest") crop.pests else crop.diseases
         val issue = list.firstOrNull { it.name == name }
             ?: throw IllegalArgumentException("У культуры «${crop.name}» нет ${if (kind == "pest") "такого вредителя" else "такой болезни"}: выберите из списка")
-        val klass = AgroClass(
+        val klass = classWith(
             label = "lib:${crop.id}:$kind:${issue.name.take(60)}",
-            crop = crop.name,
-            cropLatin = crop.latin,
-            plantId = crop.id,
             condition = issue.name,
             kind = kind,
             summary = issue.symptoms,
             symptoms = issue.symptoms,
             treatment = issue.treatment,
             prevention = issue.prevention,
-            fertilizing = feeding,
-            libraryAliases = emptyList(),
         )
         return Built(klass, feedTip, issue)
     }

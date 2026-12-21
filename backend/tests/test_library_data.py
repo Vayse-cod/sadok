@@ -17,9 +17,9 @@ PHOTO_RE = re.compile(r"img/diseases/[a-z0-9_]+\.(jpg|jpeg|png|webp)")
 
 EXPECTED = {
     "fruit_trees": {
-        "almond", "apple", "apricot", "cherry", "cherry_felt", "cherry_plum", "chestnut", "dogwood",
-        "hazelnut", "irga", "medlar", "mulberry", "peach", "pear", "pecan", "pine_nut", "plum", "quince",
-        "rowan", "sea_buckthorn", "sweet_cherry", "viburnum", "walnut"
+        "almond", "apple", "apricot", "bird_cherry", "chaenomeles", "cherry", "cherry_felt", "cherry_plum",
+        "chestnut", "dogwood", "hazelnut", "irga", "medlar", "mulberry", "peach", "pear", "pecan", "plum",
+        "quince", "rowan", "sea_buckthorn", "sweet_cherry", "viburnum", "walnut"
     },
     "berry_plants": {
         "arctic_raspberry", "aronia", "blackberry", "blackcurrant", "blueberry", "cloudberry", "cranberry",
@@ -27,45 +27,65 @@ EXPECTED = {
         "redcurrant", "rosehip", "strawberry", "yoshta"
     },
     "southern_crops": {
-        "feijoa", "fig", "lemon", "mandarin", "olive", "orange", "persimmon", "pomegranate", "ziziphus"
+        "feijoa", "fig", "lemon", "mandarin", "olive", "orange", "persimmon", "pomegranate", "tea", "ziziphus"
     },
     "vines": {
-        "actinidia", "campsis", "clematis", "grapes", "ivy", "schisandra", "virginia_creeper", "wisteria"
+        "actinidia", "actinidia_arguta", "actinidia_polygama", "campsis", "clematis", "grapes", "ivy",
+        "schisandra", "virginia_creeper", "wisteria"
     },
     "vegetables": {
         "amaranth", "artichoke", "arugula", "asparagus", "beans", "beet", "broad_beans", "broccoli",
         "brussels_sprouts", "cabbage", "carrot", "cauliflower", "celery", "celery_root", "chard",
-        "chicory_salad", "chili_pepper", "corn", "cucumber", "daikon", "eggplant", "garlic", "horseradish",
-        "jerusalem_artichoke", "kohlrabi", "leaf_mustard", "leek", "melon", "okra", "onion", "onion_batun",
-        "onion_shallot", "onion_slizun", "parsnip", "pattypan", "peanut", "peas", "peking_cabbage", "pepper",
-        "physalis", "potato", "pumpkin", "radish", "red_cabbage", "rhubarb", "savoy_cabbage", "sorrel",
-        "spinach", "swede", "sweet_potato", "tomato", "turnip", "watercress", "watermelon", "wild_garlic",
+        "chicory_salad", "chili_pepper", "corn", "cucumber", "daikon", "eggplant", "elephant_garlic", "garlic",
+        "horseradish", "jerusalem_artichoke", "kohlrabi", "leaf_mustard", "leek", "melon", "okra", "onion",
+        "onion_batun", "onion_multi", "onion_shallot", "onion_slizun", "parsnip", "pattypan", "peanut", "peas",
+        "peking_cabbage", "pepper", "physalis", "potato", "pumpkin", "pumpkin_butternut", "pumpkin_ficifolia",
+        "radish", "radish_loba", "red_cabbage", "rhubarb", "savoy_cabbage", "sorrel", "spinach", "swede",
+        "sweet_potato", "tomato", "turnip", "watercress", "watermelon", "wild_garlic", "winter_radish",
         "zucchini"
     },
     "field_crops": {
-        "alfalfa", "barley", "brome", "buckwheat", "chickpea", "clover", "cocksfoot", "flax", "fodder_beet",
-        "hemp", "hops", "lentil", "meadow_fescue", "millet", "mung_bean", "oats", "phacelia", "rapeseed",
-        "rice", "rye", "ryegrass", "safflower", "sorghum", "soybean", "sudan_grass", "sugar_beet", "timothy",
-        "tobacco", "triticale", "vetch", "wheat", "white_lupin", "white_mustard"
+        "alfalfa", "alfalfa_yellow", "barley", "brome", "buckwheat", "chickpea", "chumiza", "clover",
+        "cocksfoot", "flax", "fodder_beet", "galega", "hemp", "hops", "italian_ryegrass", "lentil",
+        "meadow_fescue", "millet", "mogar", "mung_bean", "mustard_sarepta", "oats", "oil_flax", "paiza",
+        "phacelia", "rapeseed", "rice", "rye", "ryegrass", "safflower", "sainfoin", "sorghum", "soybean",
+        "sudan_grass", "sugar_beet", "sweet_clover", "tall_fescue", "timothy", "tobacco", "triticale",
+        "turnip_fodder", "vetch", "wheat", "wheat_durum", "wheat_emmer", "wheat_spelt", "white_lupin",
+        "white_mustard"
     },
     "herbs": {
-        "basil", "borage", "caraway", "chamomile", "chervil", "cilantro", "dill", "fennel", "hyssop",
-        "lemon_balm", "lettuce", "lovage", "marjoram", "marshmallow", "milk_thistle", "mint", "motherwort",
-        "oregano", "parsley", "rosemary", "sage", "savory", "st_johns_wort", "tarragon", "thyme", "valerian",
-        "yarrow"
+        "agastache", "anise", "basil", "borage", "calamus", "caraway", "chamomile", "chervil", "chives",
+        "cilantro", "clary_sage", "dill", "elecampane", "fennel", "hyssop", "lemon_balm", "lettuce", "lovage",
+        "marjoram", "marshmallow", "milk_thistle", "mint", "monarda", "motherwort", "oregano", "parsley",
+        "rosemary", "sage", "savory", "st_johns_wort", "tarragon", "thyme", "valerian", "yarrow"
     },
     "ornamental_shrubs": {
-        "barberry", "boxwood", "cotoneaster", "derain", "deutzia", "forsythia", "hawthorn", "hydrangea",
-        "juniper", "lilac", "magnolia", "mock_orange", "physocarpus", "rhododendron", "rose", "spirea",
-        "thuja", "weigela"
+        "barberry", "boxwood", "cotinus", "cotoneaster", "derain", "deutzia", "forsythia", "hawthorn",
+        "hydrangea", "kerria", "lilac", "magnolia", "mahonia", "mock_orange", "physocarpus", "rhododendron",
+        "rose", "snowberry", "spirea", "weigela"
+    },
+    "conifers": {
+        "douglas_fir", "false_cypress_lawson", "false_cypress_peas", "fir_balsam", "fir_korean",
+        "fir_siberian", "fir_white", "hemlock_canadian", "juniper", "juniper_chinese", "juniper_cossack",
+        "juniper_daurian", "juniper_horizontal", "juniper_pfitzer", "juniper_rigida", "juniper_rocky",
+        "juniper_scaly", "juniper_virginiana", "larch_european", "larch_japanese", "larch_siberian",
+        "microbiota", "pine_black", "pine_cembra", "pine_dwarf", "pine_mountain", "pine_nut", "pine_scots",
+        "pine_weymouth", "spruce_blue", "spruce_canadian", "spruce_common", "spruce_siberian", "thuja",
+        "thuja_giant", "thuja_korean", "thuja_oriental", "thujopsis", "yew_berry", "yew_media"
     },
     "perennials": {
-        "astilbe", "chrysanthemum", "daylily", "delphinium", "echinacea", "heuchera", "hosta", "iris",
-        "lavender", "lily", "lupin", "peony", "phlox", "primula", "rudbeckia", "tulip"
+        "astilbe", "chrysanthemum", "crocus", "dahlia", "daylily", "delphinium", "echinacea", "gladiolus",
+        "heuchera", "hosta", "hyacinth", "iris", "lavender", "lily", "lupin", "muscari", "narcissus", "peony",
+        "phlox", "primula", "rudbeckia", "tulip"
     },
     "annuals": {
-        "alyssum", "begonia", "calendula", "cosmos", "lobelia", "marigolds", "nasturtium", "pelargonium",
-        "petunia", "sunflower", "sweet_pea", "zinnia"
+        "alyssum", "aster", "begonia", "calendula", "cosmos", "lobelia", "marigolds", "nasturtium",
+        "pelargonium", "petunia", "salvia", "snapdragon", "sunflower", "sweet_pea", "verbena", "viola",
+        "zinnia"
+    },
+    "houseplants": {
+        "aloe_vera", "anthurium", "chlorophytum", "dracaena", "ficus_benjamina", "hoya", "monstera",
+        "phalaenopsis", "saintpaulia", "sansevieria", "spathiphyllum", "zamioculcas"
     },
 }
 TOTAL = sum(len(v) for v in EXPECTED.values())
@@ -82,7 +102,7 @@ def _months(v):
 
 def test_library_loads_without_errors(library):
     assert library.errors == []
-    assert len(library.plants) == TOTAL == 220
+    assert len(library.plants) == TOTAL == 317
     for group, ids in EXPECTED.items():
         actual = {pid for pid, p in library.plants.items() if p["group"] == group}
         assert actual == ids, f"группа {group}: {sorted(actual ^ ids)}"
@@ -234,7 +254,7 @@ def test_every_disease_and_pest_has_photo(library):
             problems.append(f"файл {photo} не указан в CREDITS.md")
     assert problems == [], "Не у всех болезней/вредителей есть фото:\n" + "\n".join(problems[:60])
     assert total == sum(len(p.get("diseases") or []) + len(p.get("pests") or []) for p in library.plants.values())
-    assert total >= 1493, f"ожидалось не меньше 1493 позиций, получено {total}"
+    assert total >= 2111, f"ожидалось не меньше 2111 позиций, получено {total}"
     assert len(used_files) >= 50, f"слишком мало уникальных фото: {len(used_files)}"
 
 
@@ -293,7 +313,10 @@ def test_expected_crop_details(library):
     assert library.get("tomato")["disease_risk"] == "high"
     assert library.get("basil")["water"]["need"] in ("medium", "high")
     assert library.get("blueberry")["sun"] in ("sun", "partial")
-    assert library.get("thuja")["group"] == "ornamental_shrubs"
+    assert library.get("thuja")["group"] == "conifers"
+    assert library.get("juniper")["group"] == "conifers"
+    assert library.get("monstera")["group"] == "houseplants"
+    assert library.get("spruce_common")["group"] == "conifers"
     for pid, p in library.plants.items():
         assert p["summary"] and p["care"]["watering"] and p["diseases"] and p["pests"], pid
 
@@ -302,8 +325,9 @@ def test_library_summary_shape(library):
     s = library.summary(library.get("apple"))
     for key in ("id", "name", "latin", "group", "summary", "tags", "sun", "water_need", "mm_per_day",
                 "hardiness_zone", "disease_risk", "pruning_months", "seasonal_months", "diseases_count",
-                "pests_count", "watering", "image_emoji"):
+                "pests_count", "watering", "image_emoji", "photo", "photo_credit"):
         assert key in s
+    assert s["photo"] == "img/plants/apple.jpg" and s["photo_credit"].startswith("Фото: ")
     assert s["diseases_count"] >= 3 and s["pests_count"] >= 3
     assert s["image_emoji"] == "🌳"
 
@@ -419,11 +443,11 @@ def test_agronomist_knows_every_library_culture_and_new_groups(library):
     asset = AGRO_DIR / "crops_ru.json"
     data = json.loads(asset.read_text(encoding="utf-8"))
     crops = data["crops"]
-    assert data["total"] == len(crops) == len(library.plants) == 220
+    assert data["total"] == len(crops) == len(library.plants) == 317
     assert {c["id"] for c in crops} == set(library.plants), "crops_ru.json и библиотека разошлись по составу"
     # Новые группы и представители «всех культур России»
     groups = {g["id"] for g in library.groups()}
-    assert {"southern_crops", "field_crops"} <= groups
+    assert {"southern_crops", "field_crops", "conifers", "houseplants"} <= groups
     by_id = {c["id"]: c for c in crops}
     for pid in ("watermelon", "melon", "peking_cabbage", "spinach", "sweet_potato", "arugula",
                 "fennel", "lemon_balm", "mulberry", "almond", "pine_nut", "persimmon", "fig",
@@ -431,9 +455,9 @@ def test_agronomist_knows_every_library_culture_and_new_groups(library):
                 "oats", "buckwheat", "rice", "soybean", "chickpea", "lentil", "rapeseed", "flax",
                 "sugar_beet", "tobacco", "hops", "clover", "alfalfa", "phacelia", "white_mustard"):
         assert pid in by_id, f"нет культуры {pid}"
-        assert by_id[pid]["group"] in ("vegetables", "herbs", "fruit_trees", "berry_plants", "southern_crops", "field_crops")
+        assert by_id[pid]["group"] in ("vegetables", "herbs", "fruit_trees", "berry_plants", "southern_crops", "field_crops", "conifers")
     assert by_id["lemon"]["group"] == "southern_crops" and by_id["wheat"]["group"] == "field_crops"
-    assert len({c["group"] for c in crops}) == 10
+    assert len({c["group"] for c in crops}) == 12
 
     bad: list[str] = []
     for c in crops:
@@ -455,3 +479,85 @@ def test_agronomist_knows_every_library_culture_and_new_groups(library):
     with_model = [c for c in crops if c["photo_classes"]]
     assert len(with_model) == 14 and sum(len(c["photo_classes"]) for c in with_model) == 38
     assert "Tomato___Late_blight" in by_id["tomato"]["photo_classes"]
+
+
+def test_new_crops_conifers_houseplants_and_forgotten_species(library):
+    """1.7: хвойные (ель, пихта, сосна, лиственница, тис, можжевельники-подтипы), комнатные растения
+    и забытые культуры из сверки с надёжными источниками (docs/crops-audit-1.7.md)."""
+    groups = {g["id"]: g for g in library.groups()}
+    assert len(groups) == 12 and "conifers" in groups and "houseplants" in groups
+    conifers = {pid: p for pid, p in library.plants.items() if p["group"] == "conifers"}
+    assert len(conifers) == 40, len(conifers)
+    for pid in ("spruce_common", "spruce_blue", "spruce_canadian", "spruce_siberian",
+                "fir_siberian", "fir_balsam", "fir_korean", "fir_white",
+                "pine_scots", "pine_mountain", "pine_black", "pine_weymouth", "pine_dwarf", "pine_cembra",
+                "larch_siberian", "larch_european", "larch_japanese", "thuja", "thuja_oriental", "thuja_giant", "thuja_korean",
+                "juniper", "juniper_rocky", "juniper_horizontal", "juniper_cossack", "juniper_chinese", "juniper_scaly",
+                "juniper_virginiana", "juniper_pfitzer", "juniper_daurian", "juniper_rigida",
+                "yew_berry", "yew_media", "false_cypress_peas", "false_cypress_lawson", "hemlock_canadian",
+                "douglas_fir", "microbiota", "thujopsis", "pine_nut"):
+        assert pid in conifers, f"нет хвойного {pid}"
+    assert conifers["juniper"]["name"] == "Можжевельник обыкновенный"
+    assert "Ель" in conifers["spruce_common"]["name"] and "ель" in conifers["spruce_common"]["name"].lower()
+    # подвиды/виды можжевельника реально различаются требованиями (pH/влага/мороз)
+    j_vals = {(p["ph"], p["water"]["need"], p["frost_tolerance_c"]) for pid, p in conifers.items() if pid.startswith("juniper")}
+    assert len(j_vals) >= 5, j_vals
+    assert conifers["juniper_cossack"]["water"]["need"] in ("low", "medium")
+    assert "ядовит" in conifers["juniper_cossack"]["summary"].lower()
+    house = [p for p in library.plants.values() if p["group"] == "houseplants"]
+    assert len(house) == 12
+    assert {p["id"] for p in house} >= {"ficus_benjamina", "monstera", "sansevieria", "spathiphyllum", "zamioculcas",
+                                        "phalaenopsis", "dracaena", "aloe_vera", "chlorophytum", "anthurium", "saintpaulia", "hoya"}
+    for p in house:
+        assert p["hardiness_zone"].startswith("10–12") and 2 <= p["frost_tolerance_c"] <= 5, p["id"]
+    # приоритет A из сверки с Госреестром/надёжными источниками (docs/crops-audit-1.7.md)
+    for pid in ("wheat_durum", "wheat_emmer", "wheat_spelt", "chumiza", "mogar", "paiza", "galega", "sainfoin",
+                "sweet_clover", "alfalfa_yellow", "tall_fescue", "italian_ryegrass", "oil_flax", "mustard_sarepta",
+                "turnip_fodder", "winter_radish", "radish_loba", "chives", "onion_multi", "elephant_garlic",
+                "pumpkin_butternut", "pumpkin_ficifolia", "bird_cherry", "chaenomeles", "actinidia_arguta",
+                "actinidia_polygama", "tea", "monarda", "agastache", "clary_sage", "elecampane", "calamus",
+                "anise", "narcissus", "hyacinth", "crocus", "muscari", "gladiolus", "dahlia", "aster", "verbena",
+                "salvia", "snapdragon", "viola", "mahonia", "snowberry", "cotinus", "kerria"):
+        assert pid in library.plants, f"нет культуры {pid}"
+    assert len(library.plants) == 317
+
+
+def test_every_plant_has_photo_and_credit(library):
+    """У каждого растения — фото с iNaturalist/Openverse (свободная лицензия), кредит и источник."""
+    for pid, p in library.plants.items():
+        ph = p.get("photo")
+        assert ph == f"img/plants/{pid}.jpg", (pid, ph)
+        fp = ROOT / "frontend" / ph
+        assert fp.is_file() and fp.stat().st_size > 3000, f"нет фото {pid}"
+        assert p.get("photo_credit", "").startswith("Фото: "), pid
+        assert p.get("photo_source", "").startswith("http"), pid
+        assert library.summary(p)["photo"] == ph
+    cred = (ROOT / "frontend" / "img" / "plants" / "CREDITS.md").read_text(encoding="utf-8")
+    for pid in library.plants:
+        assert f"`{pid}.jpg`" in cred, pid
+    for m in re.finditer(r"\| `[^`]+\.jpg` \|[^|]+\|[^|]+\| ([^|]+) \|", cred):
+        lic = m.group(1).strip()
+        assert any(ok in lic for ok in ("CC0", "CC BY", "CC BY-SA", "Public domain")), lic
+
+
+def test_agro_requirements_cover_every_culture_and_subtypes(library):
+    """Расширенные знания агронома (pH, влажность, погода, подтипы) есть у всех 317 культур."""
+    req = json.loads((ROOT / "backend" / "app" / "data" / "agro_requirements.json").read_text(encoding="utf-8"))
+    assert req["total"] == len(req["crops"]) == len(library.plants) == 317
+    assert set(req["crops"]) == set(library.plants)
+    crops = json.loads((AGRO_DIR / "crops_ru.json").read_text(encoding="utf-8"))["crops"]
+    assert len(crops) == 317
+    by = {c["id"]: c for c in crops}
+    for c in crops:
+        r = c.get("requirements")
+        assert r and r["ph_min"] is not None and r["ph_max"] is not None and r["ph_min"] <= r["ph_max"], c["id"]
+        assert r["ph_label"] and r["moisture_note"] and r["weather_note"] and r["care_tip"], c["id"]
+        assert r["moisture_need"] == (library.get(c["id"]).get("water") or {}).get("need"), c["id"]
+        assert r["frost_c"] == library.get(c["id"]).get("frost_tolerance_c"), c["id"]
+        assert c["photo"] == f"img/plants/{c['id']}.jpg", c["id"]
+    for pid in ("juniper", "thuja", "hydrangea", "rose", "clematis", "rhododendron", "tomato", "cabbage",
+                "apple", "strawberry", "grapes", "potato", "cucumber", "pepper", "blackcurrant", "gooseberry"):
+        assert len(by[pid]["requirements"]["subtypes"]) >= 2, pid
+    # требования действительно различаются у подвидов (пример: гортензия/можжевельник/томат)
+    sub_notes = [s["note"] for s in by["juniper"]["requirements"]["subtypes"]]
+    assert len(set(sub_notes)) == len(sub_notes) and any("горизонт" in n.lower() or "стел" in n.lower() or "скаль" in n.lower() for n in sub_notes), sub_notes[:2]

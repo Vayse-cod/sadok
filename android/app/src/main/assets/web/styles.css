@@ -94,7 +94,7 @@ main.view { flex: 1; width: 100%; max-width: 860px; margin: 0 auto; padding: 12p
   -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   box-shadow: 0 -4px 18px rgba(25, 45, 20, 0.06);
 }
 .tabbar-inner { display: contents; }
@@ -762,3 +762,217 @@ input[type="checkbox"].switch:checked::after { transform: translateX(18px); }
 .agro-issue-text b { font-size: 13px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
 .agro-issue-text .small { font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .agro-manual-crop .agro-block-title { margin-top: 10px; }
+
+/* ============================================================
+   1.7: новая навигация (Главная + Настройки), плашки, погода, фото растений, эффекты
+   ============================================================ */
+body {
+  background:
+    radial-gradient(1100px 520px at 110% -10%, #dcefe6 0%, transparent 60%),
+    radial-gradient(900px 480px at -15% 5%, #e7f1dd 0%, transparent 55%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* нижний док на 2 вкладки */
+.tabbar {
+  left: 50%; right: auto; transform: translateX(-50%);
+  width: min(100%, 560px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  border: 1px solid rgba(204, 222, 197, 0.9); border-bottom: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -10px 30px rgba(25, 55, 30, 0.14);
+}
+.tab-btn {
+  flex-direction: row; gap: 8px; min-height: 48px; padding: 8px 6px;
+  border-radius: 16px; font-size: 13.5px; font-weight: 750; letter-spacing: -0.1px;
+  transition: background 0.25s, color 0.25s, transform 0.15s, box-shadow 0.25s;
+}
+.tab-btn .tab-ico { font-size: 21px; }
+.tab-btn.active {
+  background: linear-gradient(135deg, #e2f3dd 0%, #d6eef1 100%);
+  color: var(--primary-dark);
+  box-shadow: inset 0 0 0 1px rgba(46, 125, 50, 0.14);
+}
+.tab-btn:active { transform: scale(0.97); }
+
+main.view.view-enter { animation: viewFade 0.3s cubic-bezier(0.22, 0.8, 0.3, 1) both; }
+
+/* возврат с подстраниц */
+.subnav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; }
+.subnav-back {
+  appearance: none; border: 1px solid rgba(204, 222, 197, 0.9); background: rgba(255, 255, 255, 0.86);
+  border-radius: 999px; padding: 7px 13px 7px 9px; font: inherit; font-size: 12.5px; font-weight: 750;
+  color: var(--primary-dark); cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
+  box-shadow: 0 4px 12px rgba(25, 55, 30, 0.07); transition: transform 0.15s, background 0.2s, box-shadow 0.2s;
+}
+.subnav-back:hover { background: #fff; box-shadow: 0 6px 16px rgba(25, 55, 30, 0.12); }
+.subnav-back:active { transform: scale(0.96); }
+.subnav-arrow { font-size: 19px; line-height: 1; margin-top: -2px; }
+.subnav-title { font-size: 11.5px; font-weight: 750; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* шапка главной */
+.home-hero {
+  position: relative; overflow: hidden; isolation: isolate;
+  border-radius: 26px; padding: 20px 18px 30px;
+  background: linear-gradient(135deg, #1f5c23 0%, #2e7d32 46%, #1d5d6b 100%);
+  color: #fff; box-shadow: 0 16px 36px rgba(24, 72, 45, 0.28);
+}
+.home-hero::before {
+  content: ''; position: absolute; z-index: -1; width: 260px; height: 260px; right: -70px; top: -110px;
+  border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.22), transparent 66%);
+}
+.home-hero-art {
+  position: absolute; z-index: -1; right: -26px; bottom: -34px; width: 300px; height: auto;
+  opacity: 0.62; pointer-events: none; animation: floatArt 9s ease-in-out infinite alternate;
+}
+.home-hero-greet { font-size: 11.5px; font-weight: 750; letter-spacing: 0.5px; text-transform: uppercase; opacity: 0.86; }
+.home-hero-title { font-size: 25px; line-height: 1.14; font-weight: 800; letter-spacing: -0.4px; margin: 6px 0 7px; max-width: 270px; }
+.home-hero-meta { font-size: 12.5px; font-weight: 600; opacity: 0.92; }
+
+/* компактная погода */
+.wx-compact {
+  position: relative; z-index: 2; margin-top: -18px;
+  background: rgba(255, 255, 255, 0.97); border: 1px solid rgba(219, 230, 214, 0.95);
+  border-radius: 22px; padding: 12px 12px 10px;
+  box-shadow: 0 12px 28px rgba(25, 55, 30, 0.14);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.wx-compact.is-stale { border-color: #f0d7a8; }
+.wx-compact-empty { margin-top: 10px; }
+.wx-main { display: flex; align-items: center; gap: 10px; }
+.wx-emoji {
+  width: 44px; height: 44px; border-radius: 14px; flex: 0 0 auto; display: grid; place-items: center;
+  font-size: 27px; background: linear-gradient(140deg, #e8f4e2, #d9eef3);
+}
+.wx-now { flex: 1; min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.wx-temp { font-size: 28px; font-weight: 800; letter-spacing: -1px; line-height: 1; }
+.wx-desc { font-size: 12.5px; font-weight: 750; color: #33422d; }
+.wx-feel { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.wx-side { flex: 0 1 auto; min-width: 0; max-width: 128px; text-align: right; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.wx-loc { font-weight: 750; color: #3e4d38; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-meta { white-space: nowrap; }
+.wx-refresh {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface-3); color: var(--primary-dark);
+  font-size: 18px; font-weight: 700; line-height: 1;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), background 0.2s;
+}
+.wx-refresh:hover { background: var(--primary-soft); transform: rotate(70deg); }
+.wx-refresh:active { transform: scale(0.9) rotate(70deg); }
+.wx-days { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.wx-mini-day {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0;
+  padding: 6px 2px; border-radius: 12px; background: var(--surface-3);
+  border: 1px solid rgba(224, 233, 218, 0.9); font-size: 11px;
+}
+.wx-mini-dn { font-size: 10px; font-weight: 750; color: var(--muted); white-space: nowrap; }
+.wx-mini-ico { font-size: 17px; line-height: 1.1; }
+.wx-mini-t { font-weight: 750; font-size: 11.5px; white-space: nowrap; }
+.wx-mini-t small { font-weight: 600; color: var(--muted); font-size: 10px; }
+.wx-mini-pop { font-size: 9.5px; color: #1d6a8a; font-weight: 750; white-space: nowrap; }
+.wx-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; font-size: 10.5px; color: var(--muted); }
+.wx-stale { margin-top: 7px; padding: 6px 9px; border-radius: 10px; background: var(--warn-soft); color: #7c4a06; font-size: 11.5px; font-weight: 600; }
+.wx-empty-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+
+/* плашки разделов */
+.home-tiles { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.home-tile {
+  position: relative; isolation: isolate; overflow: hidden; cursor: pointer; width: 100%;
+  display: flex; align-items: center; gap: 12px; padding: 12px 12px; border-radius: 22px;
+  border: 1px solid rgba(204, 222, 197, 0.85); background: #fff; color: var(--text); font: inherit; text-align: left;
+  box-shadow: 0 8px 22px rgba(31, 70, 42, 0.09);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1), box-shadow 0.22s;
+  animation: tileRise 0.5s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(0.07s * var(--i, 0) + 0.06s);
+}
+.home-tile::before { content: ''; position: absolute; inset: 0; z-index: -1; }
+.home-tile.tile-library::before { background: linear-gradient(105deg, #f3faef 0%, #e2f2df 55%, #d8efe9 100%); }
+.home-tile.tile-agronom::before { background: linear-gradient(105deg, #effaf4 0%, #dbf1e7 52%, #d5edf6 100%); }
+.home-tile.tile-garden::before { background: linear-gradient(105deg, #fff8e9 0%, #f4efd8 55%, #e5f2de 100%); }
+.home-tile::after {
+  content: ''; position: absolute; z-index: 0; top: 0; left: -70%; width: 55%; height: 100%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: skewX(-18deg); pointer-events: none;
+  animation: tileShine 6s ease-in-out infinite; animation-delay: calc(0.6s * var(--i, 0));
+}
+.home-tile:hover { transform: translateY(-2px); box-shadow: 0 14px 28px rgba(31, 70, 42, 0.15); }
+.home-tile:active { transform: scale(0.985); }
+.home-tile-art {
+  position: relative; z-index: 1; flex: 0 0 auto; width: 54px; height: 54px; border-radius: 17px;
+  display: grid; place-items: center; background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 5px 14px rgba(30, 64, 45, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+.home-tile-art img {
+  position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain;
+  animation: floatIcon 5s ease-in-out infinite alternate; animation-delay: calc(0.4s * var(--i, 0));
+}
+.home-tile-emoji { font-size: 26px; line-height: 1; }
+.home-tile-body { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.home-tile-title { font-size: 16px; font-weight: 800; letter-spacing: -0.15px; }
+.home-tile-sub { font-size: 11.8px; line-height: 1.38; color: #4b5d45; overflow-wrap: anywhere; }
+.home-tile-go {
+  position: relative; z-index: 1; flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 21px; font-weight: 600; color: var(--primary-dark);
+  background: rgba(255, 255, 255, 0.72); transition: transform 0.2s, background 0.2s;
+}
+.home-tile:hover .home-tile-go { transform: translateX(3px); background: #fff; }
+
+/* фото растений */
+.plant-photo { flex: 0 0 auto; display: block; object-fit: cover; background: linear-gradient(135deg, #e4f0df, #dcecef); }
+.plant-card .pc-photo {
+  width: 52px; height: 52px; border-radius: 15px; box-shadow: 0 4px 12px rgba(30, 64, 45, 0.13);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.plant-card:hover .pc-photo { transform: scale(1.06) rotate(-1.5deg); }
+.detail-photo { width: 96px; height: 96px; border-radius: 22px; flex: 0 0 auto; box-shadow: 0 8px 22px rgba(25, 55, 35, 0.17); }
+.detail-hero-photo { align-items: flex-start; }
+.detail-hero-text { min-width: 0; flex: 1; }
+.detail-hero .photo-credit-line { font-size: 10.5px; line-height: 1.3; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
+.garden-item .gi-photo { width: 46px; height: 46px; border-radius: 13px; flex: 0 0 auto; }
+.agro-crop-photo { width: 40px; height: 40px; border-radius: 12px; flex: 0 0 auto; object-fit: cover; background: var(--surface-2); }
+.agro-manual-head-photo { display: flex; align-items: center; gap: 11px; margin-top: 10px; }
+.agro-crop-card-photo { width: 62px; height: 62px; border-radius: 18px; flex: 0 0 auto; object-fit: cover; box-shadow: 0 6px 16px rgba(25, 55, 35, 0.14); }
+
+/* тактильные кнопки и карточки */
+.btn { transition: transform 0.15s, box-shadow 0.2s, filter 0.2s, background 0.2s; }
+.btn:hover { filter: brightness(1.03); }
+.btn:active { transform: scale(0.975); }
+.btn-primary {
+  background: linear-gradient(135deg, #2e7d32 0%, #256d47 60%, #1d5d6b 100%);
+  box-shadow: 0 6px 16px rgba(34, 95, 55, 0.24);
+}
+.chip { transition: background 0.2s, color 0.2s, transform 0.15s, box-shadow 0.2s; }
+.chip:active { transform: scale(0.96); }
+.acc { transition: box-shadow 0.2s, border-color 0.2s; }
+.acc[open] { border-color: rgba(46, 125, 50, 0.22); box-shadow: 0 8px 22px rgba(25, 55, 30, 0.08); }
+
+/* условия культуры в карточке агронома */
+.agro-req { margin-top: 10px; padding: 10px 11px; border-radius: 14px; background: linear-gradient(135deg, #f2faf0, #eef7f8); border: 1px solid rgba(194, 222, 198, 0.85); }
+.agro-req-title { font-size: 12.5px; font-weight: 800; color: var(--primary-dark); margin-bottom: 6px; }
+.agro-req-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.agro-req-chip { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #fff; border: 1px solid rgba(204, 222, 197, 0.9); color: #3f5238; }
+.agro-req-note { font-size: 12px; line-height: 1.45; color: #42533c; overflow-wrap: anywhere; }
+.agro-req-note + .agro-req-note { margin-top: 4px; }
+.agro-subtypes { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.agro-subtype { font-size: 12px; line-height: 1.42; color: #42533c; padding-left: 9px; border-left: 3px solid #9fce9b; overflow-wrap: anywhere; }
+.agro-subtype b { color: #2b4025; }
+
+@keyframes viewFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes tileRise { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes tileShine { 0%, 52% { left: -70%; } 82%, 100% { left: 135%; } }
+@keyframes floatArt { from { transform: translate3d(0, 0, 0) rotate(0deg); } to { transform: translate3d(-8px, -6px, 0) rotate(-1.5deg); } }
+@keyframes floatIcon { from { transform: translateY(1px) rotate(-2deg); } to { transform: translateY(-2px) rotate(2deg); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+@media (max-width: 350px) {
+  .home-hero-title { font-size: 22px; }
+  .wx-meta { white-space: normal; }
+  .home-tile { gap: 10px; padding: 11px 10px; }
+  .home-tile-art { width: 48px; height: 48px; border-radius: 15px; }
+  .home-tile-title { font-size: 15px; }
+}
+.agro-lib .btn { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.agro-result-actions .btn, .home-tile, .home-tile-body { min-width: 0; }

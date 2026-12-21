@@ -86,6 +86,8 @@ data class Plant(
     val groupName: String? = null,
     val groupIcon: String? = null,
     val imageEmoji: String? = null,
+    val photo: String = "",
+    val photoCredit: String = "",
 )
 
 /** Краткая карточка растения для списка и поиска. */
@@ -110,6 +112,7 @@ data class LibrarySummary(
     val pests: List<String>,
     val watering: String,
     val imageEmoji: String,
+    val photo: String = "",
 )
 
 data class GroupInfo(

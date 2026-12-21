@@ -504,6 +504,40 @@ class AgroPlannerTest {
     }
 
     @Test
+    fun libraryCropRequirementsShapeWeatherTasksAndSoilNote() {
+        // Хвойное из знаний агронома: морозостойкое (не тревожим при −2), но теплолюбивое к жаре выше +26 и кислым почвам
+        val conifer = AgroClass(
+            label = "lib:spruce_blue:healthy", crop = "Ель колючая (голубая)", cropLatin = "Picea pungens", plantId = "spruce_blue",
+            condition = "Здоровое растение", kind = "healthy", summary = "Хвойное дерево.", symptoms = "",
+            treatment = listOf("Поливайте в засуху под корень.", "Мульчируйте корой.", "Готовьте к зиме."),
+            prevention = listOf("Не загущайте посадки."), fertilizing = listOf("Акварин — весной"),
+            frostC = -38.0, heatC = 26.0, phMin = 5.0, phMax = 6.5, phLabel = "слабокислая",
+            careTip = "Мульчируйте приствольный круг корой или хвойным опадом.",
+        )
+        val forecast = AgroPlanner.parseForecast(
+            weather(startDate = "2026-05-10", tmin = { if (it == 1) -2.0 else 6.0 }, tmax = { if (it == 2) 27.0 else 18.0 }),
+        )
+        val plan = AgroPlanner.build(conifer, AgroMode.OUTDOOR, LocalDateTime.parse("2026-05-10T09:00"), forecast, "Москва")
+        // −2 °C для ели колючей не заморозок (порог −6), а +27 °C уже выше heat_c = 26 → задача «Жара»
+        assertFalse(hasTask(plan, 1, "frost"))
+        assertTrue(hasTask(plan, 2, "heat"))
+        assertTrue(taskText(plan, 2, "heat").contains("плохо переносит жару выше +26°"))
+        assertTrue(notes(plan), notes(plan).contains("слабокислая") && notes(plan).contains("Мульчируйте приствольный круг корой"))
+
+        // Теплолюбивый томат из библиотеки: заморозок −1 °C — тревога, жара +29 °C — ещё нет (heat_c = 32)
+        val tomato = AgroClass(
+            label = "lib:tomato:healthy", crop = "Томат", cropLatin = "Solanum lycopersicum", plantId = "tomato",
+            condition = "Здоровое растение", kind = "healthy", summary = "Томат.", symptoms = "",
+            treatment = listOf("Поливайте под корень."), prevention = listOf("Севооборот."),
+            fertilizing = listOf("Акварин — при цветении"), frostC = 0.0, heatC = 32.0,
+        )
+        val f2 = AgroPlanner.parseForecast(weather(startDate = "2026-05-10", tmin = { if (it == 1) -1.0 else 6.0 }, tmax = { if (it == 2) 29.0 else 20.0 }))
+        val plan2 = AgroPlanner.build(tomato, AgroMode.OUTDOOR, LocalDateTime.parse("2026-05-10T09:00"), f2, "Москва")
+        assertTrue(hasTask(plan2, 1, "frost"))
+        assertFalse(hasTask(plan2, 2, "heat"))
+    }
+
+    @Test
     fun emptyDayGetsHumanEmptyNote() {
         val forecast = AgroPlanner.parseForecast(
             weather(startDate = "2026-12-21", tmin = { -12.0 }, tmax = { -5.0 }),

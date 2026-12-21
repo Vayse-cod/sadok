@@ -23,11 +23,15 @@ GROUPS: list[dict[str, str]] = [
     {"id": "herbs", "name": "Зелень и пряные травы", "icon": "🌿",
      "description": "Укроп, петрушка, базилик, мята, салат"},
     {"id": "ornamental_shrubs", "name": "Декоративные кустарники", "icon": "🌹",
-     "description": "Розы, гортензии, сирень, хвойные"},
+     "description": "Розы, гортензии, сирень, барбарис, рододендрон"},
+    {"id": "conifers", "name": "Хвойные растения", "icon": "🌲",
+     "description": "Ели, сосны, можжевельники, туи, пихты, лиственницы, тис"},
     {"id": "perennials", "name": "Многолетние цветы", "icon": "🌸",
      "description": "Пионы, флоксы, ирисы, хосты, лаванда"},
     {"id": "annuals", "name": "Цветущие однолетники", "icon": "🌺",
      "description": "Петунии, бархатцы, циннии, пеларгонии"},
+    {"id": "houseplants", "name": "Комнатные растения", "icon": "🪴",
+     "description": "Фикус, монстера, орхидеи, сансевиерия, суккуленты"},
 ]
 GROUP_IDS = {g["id"] for g in GROUPS}
 
@@ -277,6 +281,8 @@ class PlantLibrary:
             "pests": [str(x.get("name", "")) for x in p.get("pests", [])],
             "watering": care.get("watering", ""),
             "image_emoji": GROUP_ICONS.get(p.get("group", ""), "🌱"),
+            "photo": p.get("photo", ""),
+            "photo_credit": p.get("photo_credit", ""),
         }
 
 
@@ -289,6 +295,10 @@ GROUP_ICONS = {
     "ornamental_shrubs": "🌹",
     "perennials": "🌸",
     "annuals": "🌺",
+    "southern_crops": "🍊",
+    "field_crops": "🌾",
+    "conifers": "🌲",
+    "houseplants": "🪴",
 }
 
 # Для правил заморозков: критическая температура для активной вегетации/цветения

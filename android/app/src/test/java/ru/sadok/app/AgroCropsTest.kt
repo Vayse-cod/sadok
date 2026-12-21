@@ -20,7 +20,17 @@ class AgroCropsTest {
     private fun sampleCrop(): AgroCrop = AgroCrop(
         id = "tomato", name = "Томат", latin = "Solanum lycopersicum", group = "vegetables",
         groupName = "Овощные культуры", summary = "Теплолюбивая культура.",
+        photo = "img/plants/tomato.jpg", photoCredit = "Фото: тест, iNaturalist, CC0",
         photoClasses = listOf("Tomato___Late_blight", "Tomato___healthy"),
+        requirements = AgroRequirements(
+            phMin = 6.0, phMax = 6.8, phLabel = "нейтральная", moistureNeed = "high", drainage = "medium",
+            droughtTolerance = "low", waterloggingTolerance = "low", windTolerance = "low", frostC = 0.0, heatC = 30.0,
+            moistureNote = "Поливайте регулярно под корень, не допускайте переувлажнения.", weatherNote = "Теплолюбив, боится заморозков.",
+            careTip = "Поддерживайте pH около 6,0–6,8.", subtypes = listOf(
+                AgroSubtype("Индетерминантные", "Неограниченный рост, для теплиц."),
+                AgroSubtype("Детерминантные", "Компактные, для открытого грунта."),
+            ),
+        ),
         care = AgroCareBlock(
             watering = "Поливайте под корень тёплой водой утром.",
             pruning = AgroPruning(listOf(6, 7), "Удаляйте пасынки и нижние листья."),
@@ -70,6 +80,15 @@ class AgroCropsTest {
         assertTrue(k.fertilizing.first().contains("цветения"))
         assertTrue(built.feedTip!!.contains("Период цветения") || built.feedTip!!.contains("цветения"))
         assertEquals(null, built.issue)
+        // Расширенные агротребования переданы в класс агронома
+        assertEquals(0.0, k.frostC!!, 1e-9)
+        assertEquals(30.0, k.heatC!!, 1e-9)
+        assertEquals(6.0, k.phMin!!, 1e-9)
+        assertEquals(6.8, k.phMax!!, 1e-9)
+        assertEquals("нейтральная", k.phLabel)
+        assertTrue(k.careTip!!.contains("pH"))
+        assertTrue(k.subtypesNote!!.contains("Индетерминантные"))
+        assertTrue(k.moistureNote!!.contains("Поливайте"))
     }
 
     @Test
@@ -130,12 +149,12 @@ class AgroCropsTest {
         val type = object : TypeToken<List<AgroCrop>>() {}.type
         val crops: List<AgroCrop> = gson.fromJson(root.getAsJsonArray("crops"), type)
         assertEquals("В знаниях агронома должны быть все культуры библиотеки", total, crops.size)
-        assertEquals("Ожидается 220 культур (118 старых + 102 новые)", 220, crops.size)
+        assertEquals("Ожидается 317 культур (220 из 1.6 + 97 новых в 1.7)", 317, crops.size)
         assertEquals(crops.size, crops.map { it.id }.distinct().size)
 
         val index = JsonParser.parseString(asset("plants/index.json").readText(Charsets.UTF_8)).asJsonObject
         val libraryIds = index.getAsJsonObject("plant_group").entrySet().map { it.key }.toSet()
-        assertEquals(220, libraryIds.size)
+        assertEquals(317, libraryIds.size)
         assertEquals(libraryIds, crops.map { it.id }.toSet())
 
         // Связь с фото-моделью: 38 классов по 14 культурам
@@ -161,6 +180,11 @@ class AgroCropsTest {
             assertTrue("${c.id}: latin", c.latin.isNotBlank())
             assertTrue("${c.id}: group", c.group.isNotBlank() && c.groupName.isNotBlank())
             assertTrue("${c.id}: summary", c.summary.length >= 60)
+            assertTrue("${c.id}: photo", c.photo == "img/plants/${c.id}.jpg")
+            val req = c.requirements
+            assertNotNull("${c.id}: requirements", req)
+            assertTrue("${c.id}: ph", req!!.phMin != null && req.phMax != null && req.phMin!! <= req.phMax!! && req.phLabel.isNotBlank())
+            assertTrue("${c.id}: moisture/weather notes", req.moistureNote.length >= 30 && req.weatherNote.length >= 30 && req.careTip.length >= 15)
             assertTrue("${c.id}: watering", c.care.watering.length >= 30)
             assertTrue("${c.id}: feeding", c.feeding.size >= 3)
             assertTrue("${c.id}: seasonal", c.seasonal.isNotEmpty())
@@ -173,13 +197,13 @@ class AgroCropsTest {
                 assertTrue("${c.id}: ${it.name} prevention", it.prevention.size >= 2)
             }
         }
-        assertTrue("Болезней/вредителей в знаниях агронома: $issues", issues > 1400)
+        assertTrue("Болезней/вредителей в знаниях агронома: $issues", issues > 2100)
         // Новые группы культур доступны в знаниях
         assertTrue(crops.any { it.group == "field_crops" && it.id == "wheat" })
         assertTrue(crops.any { it.group == "southern_crops" && it.id == "lemon" })
         assertTrue(crops.any { it.id == "watermelon" } && crops.any { it.id == "peking_cabbage" })
         assertTrue(crops.any { it.id == "sunflower" })
         // Группы не пустые
-        assertEquals(10, crops.map { it.group }.distinct().size)
+        assertEquals(12, crops.map { it.group }.distinct().size)
     }
 }

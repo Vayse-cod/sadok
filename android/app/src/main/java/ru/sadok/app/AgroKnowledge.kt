@@ -23,6 +23,16 @@ data class AgroClass(
     val prevention: List<String> = emptyList(),
     val fertilizing: List<String> = emptyList(),
     val libraryAliases: List<String> = emptyList(),
+    // Расширенные агротребования (заполняются для культур из знаний агронома; у классов фото-модели — null)
+    val frostC: Double? = null,
+    val heatC: Double? = null,
+    val phMin: Double? = null,
+    val phMax: Double? = null,
+    val phLabel: String? = null,
+    val moistureNote: String? = null,
+    val weatherNote: String? = null,
+    val careTip: String? = null,
+    val subtypesNote: String? = null,
 )
 
 /** Результат классификатора: класс и уверенность (0..1). */

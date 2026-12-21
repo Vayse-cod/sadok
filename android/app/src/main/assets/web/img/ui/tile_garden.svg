@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 96 96" width="96" height="96">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eef7ea"/>
+      <stop offset="1" stop-color="#e1f1dd"/>
+    </linearGradient>
+    <linearGradient id="crown" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b96a6"/>
+      <stop offset="1" stop-color="#1d5d6b"/>
+    </linearGradient>
+    <linearGradient id="trunk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c97a12"/>
+      <stop offset="1" stop-color="#8f4f08"/>
+    </linearGradient>
+    <linearGradient id="fruit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6bd62"/>
+      <stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="leafA" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#2e7d32"/>
+      <stop offset="1" stop-color="#58b65e"/>
+    </linearGradient>
+    <linearGradient id="leafB" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#1f5c23"/>
+      <stop offset="1" stop-color="#2e7d32"/>
+    </linearGradient>
+    <linearGradient id="pot" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f3ab45"/>
+      <stop offset=".55" stop-color="#d97706"/>
+      <stop offset="1" stop-color="#b45f06"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7c067"/>
+      <stop offset="1" stop-color="#e58a12"/>
+    </linearGradient>
+  </defs>
+  <rect id="backdrop" x="4" y="4" width="88" height="88" rx="26" fill="url(#bg)"/>
+  <ellipse cx="23" cy="71.5" rx="10" ry="2.4" fill="#1f5c23" fill-opacity=".12"/>
+  <ellipse cx="58" cy="81.5" rx="20" ry="3" fill="#1f5c23" fill-opacity=".14"/>
+  <g id="tree">
+    <rect x="20.7" y="40" width="4.6" height="32" rx="2.3" fill="url(#trunk)"/>
+    <path d="M23 17C29.5 17 34 21.5 34 27.5C38.5 29.5 39.5 36.5 35.8 40.5C33 43.6 27.5 44.2 23 42.6C18.5 44.2 13 43.6 10.2 40.5C6.5 36.5 7.5 29.5 12 27.5C12 21.5 16.5 17 23 17Z" fill="url(#crown)"/>
+    <path d="M15.5 26.5C16 22.5 19 20 22.5 19.8" fill="none" stroke="#ffffff" stroke-opacity=".4" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="18.5" cy="36" r="2.3" fill="url(#fruit)"/>
+    <circle cx="28" cy="31.5" r="2.3" fill="url(#fruit)"/>
+  </g>
+  <g id="sprout">
+    <path d="M58 53Q57.5 45 58 37" fill="none" stroke="#2e7d32" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M58 37C53.5 32 53.5 25.5 58 21Z" fill="url(#leafA)"/>
+    <path d="M58 37L58 21C62.5 25.5 62.5 32 58 37Z" fill="url(#leafB)"/>
+    <path d="M58 40C57 31 50 27 41 27Z" fill="url(#leafA)"/>
+    <path d="M58 40L41 27C39 35 47 40 58 40Z" fill="url(#leafB)"/>
+    <path d="M58 40C59 31 66 27 75 27Z" fill="url(#leafA)"/>
+    <path d="M58 40L75 27C77 35 69 40 58 40Z" fill="url(#leafB)"/>
+  </g>
+  <g id="pot">
+    <path d="M41 58H75L71.6 76.4Q71 80 67.4 80H48.6Q45 80 44.4 76.4Z" fill="url(#pot)"/>
+    <path d="M41.4 58H74.6L74.2 62.5H41.8Z" fill="#7a4a12" fill-opacity=".28"/>
+    <path d="M46.5 65L48.2 74.5" fill="none" stroke="#ffffff" stroke-opacity=".28" stroke-width="2.6" stroke-linecap="round"/>
+    <rect x="37" y="49.5" width="42" height="9.5" rx="4.6" fill="url(#rim)"/>
+    <path d="M42.5 53H62" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>

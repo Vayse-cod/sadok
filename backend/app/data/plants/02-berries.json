@@ -299,7 +299,10 @@
       "для средней полосы",
       "витаминное",
       "скороплодное"
-    ]
+    ],
+    "photo": "img/plants/blackcurrant.jpg",
+    "photo_credit": "Фото: Tyler Hacking, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/164902718"
   },
   {
     "id": "redcurrant",
@@ -601,7 +604,10 @@
       "для средней полосы",
       "засухоустойчивое",
       "для переработки"
-    ]
+    ],
+    "photo": "img/plants/redcurrant.jpg",
+    "photo_credit": "Фото: Jason Grant, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/114315387"
   },
   {
     "id": "gooseberry",
@@ -901,7 +907,10 @@
       "для средней полосы",
       "засухоустойчивое",
       "колючее"
-    ]
+    ],
+    "photo": "img/plants/gooseberry.jpg",
+    "photo_credit": "Фото: no rights reserved, iNaturalist, CC0",
+    "photo_source": "https://www.inaturalist.org/observations/42112010"
   },
   {
     "id": "raspberry",
@@ -1207,7 +1216,10 @@
       "для средней полосы",
       "требует шпалеры",
       "ремонтантные сорта"
-    ]
+    ],
+    "photo": "img/plants/raspberry.jpg",
+    "photo_credit": "Фото: Hungry-Sarracenia Photo, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/313152325"
   },
   {
     "id": "blackberry",
@@ -1482,7 +1494,10 @@
       "требует укрытия",
       "для средней полосы",
       "крупноплодное"
-    ]
+    ],
+    "photo": "img/plants/blackberry.jpg",
+    "photo_credit": "Фото: Vladimír Fuka, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/189889040"
   },
   {
     "id": "honeysuckle",
@@ -1751,7 +1766,10 @@
       "для средней полосы",
       "раннее созревание",
       "неприхотливое"
-    ]
+    ],
+    "photo": "img/plants/honeysuckle.jpg",
+    "photo_credit": "Фото: Илья Руденко, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/379105006"
   },
   {
     "id": "blueberry",
@@ -2023,7 +2041,10 @@
       "для средней полосы",
       "требует укрытия молодых посадок",
       "витаминное"
-    ]
+    ],
+    "photo": "img/plants/blueberry.jpg",
+    "photo_credit": "Фото: Tom Scavo, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/180422226"
   },
   {
     "id": "strawberry",
@@ -2327,7 +2348,10 @@
       "скороплодное",
       "требует обновления грядок",
       "ремонтантные сорта"
-    ]
+    ],
+    "photo": "img/plants/strawberry.jpg",
+    "photo_credit": "Фото: Николай Соболев, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/81089869"
   },
   {
     "id": "aronia",
@@ -2527,7 +2551,10 @@
       "морозостойкое",
       "неприхотливое",
       "витаминное"
-    ]
+    ],
+    "photo": "img/plants/aronia.jpg",
+    "photo_credit": "Фото: Bryan Connolly, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/189529049"
   },
   {
     "id": "elderberry",
@@ -2727,7 +2754,10 @@
       "лекарственное",
       "морозостойкое",
       "влаголюбивое"
-    ]
+    ],
+    "photo": "img/plants/elderberry.jpg",
+    "photo_credit": "Фото: Fluff Berger, iNaturalist, CC BY-SA",
+    "photo_source": "http://www.inaturalist.org/observations/765331"
   },
   {
     "id": "gumi",
@@ -2927,7 +2957,10 @@
       "неприхотливое",
       "азотофиксирующее",
       "морозостойкое"
-    ]
+    ],
+    "photo": "img/plants/gumi.jpg",
+    "photo_credit": "Фото: WATANABE Hitoshi 渡辺仁, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/211788053"
   },
   {
     "id": "yoshta",
@@ -3127,7 +3160,10 @@
       "гибрид",
       "бесшипное",
       "морозостойкое"
-    ]
+    ],
+    "photo": "img/plants/yoshta.jpg",
+    "photo_credit": "Фото: no rights reserved, iNaturalist, CC0",
+    "photo_source": "https://www.inaturalist.org/observations/119654516"
   },
   {
     "id": "cranberry",
@@ -3323,7 +3359,10 @@
       "ягодное",
       "вечнозелёное",
       "влаголюбивое"
-    ]
+    ],
+    "photo": "img/plants/cranberry.jpg",
+    "photo_credit": "Фото: christine123, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/6092802"
   },
   {
     "id": "cloudberry",
@@ -3569,7 +3608,10 @@
       "двудомная",
       "витамин С",
       "Север России"
-    ]
+    ],
+    "photo": "img/plants/cloudberry.jpg",
+    "photo_credit": "Фото: Norma Malinowski, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/14727342"
   },
   {
     "id": "arctic_raspberry",
@@ -3800,7 +3842,10 @@
       "лесная",
       "малиновидная",
       "Север России"
-    ]
+    ],
+    "photo": "img/plants/arctic_raspberry.jpg",
+    "photo_credit": "Фото: ll r Ирина, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/78724921"
   },
   {
     "id": "lingonberry",
@@ -4016,7 +4061,10 @@
       "кислая почва",
       "северная культура",
       "полутень"
-    ]
+    ],
+    "photo": "img/plants/lingonberry.jpg",
+    "photo_credit": "Фото: Thomas Gyselinck, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/316991722"
   },
   {
     "id": "rosehip",
@@ -4247,7 +4295,10 @@
       "зимостойкая",
       "ягода",
       "северная культура"
-    ]
+    ],
+    "photo": "img/plants/rosehip.jpg",
+    "photo_credit": "Фото: Svyatoslav Knyazev, iNaturalist, CC BY",
+    "photo_source": "https://www.inaturalist.org/observations/28845743"
   },
   {
     "id": "golden_currant",
@@ -4461,6 +4512,9 @@
       "витамин С",
       "зимостойкая",
       "декоративная"
-    ]
+    ],
+    "photo": "img/plants/golden_currant.jpg",
+    "photo_credit": "Фото: no rights reserved, iNaturalist, CC0",
+    "photo_source": "https://www.inaturalist.org/observations/26522313"
   }
 ]

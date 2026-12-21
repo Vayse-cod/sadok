@@ -427,19 +427,35 @@ object AgroPlanner {
                 }
                 continue
             }
-            if (tmin != null && tmin <= 0.0 && (season == AgroSeason.SPRING || season == AgroSeason.AUTUMN)) {
+            val frostC = agroClass.frostC
+            val frostAlertBelow = when {
+                frostC == null -> 0.0
+                frostC >= 0.0 -> frostC + 0.5
+                frostC <= -30.0 -> -6.0
+                frostC <= -20.0 -> -3.0
+                else -> 0.0
+            }
+            if (tmin != null && tmin <= frostAlertBelow && (season == AgroSeason.SPRING || season == AgroSeason.AUTUMN)) {
+                val hardy = frostC != null && frostC <= -15.0
+                val detail = if (hardy) {
+                    "Ночью ожидается ${fmtC(tmin)}: взрослое растение морозостойко, но молодым побегам и распустившимся цветкам может повредить заморозок — укройте их спанбондом или лапником; горшечные перенесите в тепло."
+                } else {
+                    "Укройте теплолюбивые растения спанбондом или лапником на ночь; горшечные перенесите в тепло. Накануне вечером полейте — влажная почва остывает медленнее."
+                }
                 tasks[i].add(
                     task(
                         "frost", "🥶", "Заморозок ночью (${fmtTemp(tmin)})",
-                        "Укройте теплолюбивые растения спанбондом или лапником на ночь; горшечные перенесите в тепло. Накануне вечером полейте — влажная почва остывает медленнее.",
+                        detail,
                     ),
                 )
             }
-            if (tmax != null && tmax >= 30.0) {
+            val heatLimit = agroClass.heatC ?: 30.0
+            if (tmax != null && tmax >= heatLimit) {
+                val heatPrefix = if (agroClass.heatC != null) "Культура плохо переносит жару выше ${fmtTemp(heatLimit)} — " else ""
                 tasks[i].add(
                     task(
                         "heat", "🔥", "Жара ${fmtTemp(tmax)}",
-                        "Полейте утром до 10:00 или вечером после 18:00, замульчируйте почву и притените в полдень. Не опрыскивайте при температуре выше +28 °C.",
+                        "${heatPrefix}полейте утром до 10:00 или вечером после 18:00, замульчируйте почву и притените в полдень. Не опрыскивайте в жару.",
                     ),
                 )
             }
@@ -455,7 +471,13 @@ object AgroPlanner {
             }
         }
 
-        /* 7. Заметки */
+        /* 7. Заметки (в т.ч. кислотность/уход из расширенных агротребований культуры) */
+        val phMinVal = agroClass.phMin
+        val phMaxVal = agroClass.phMax
+        if (phMinVal != null && phMaxVal != null) {
+            val tip = agroClass.careTip?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""
+            notes.add("Почва для культуры: ${agroClass.phLabel ?: "pH"} (pH ${fmtNum(phMinVal, 1)}–${fmtNum(phMaxVal, 1)}).$tip")
+        }
         val tdFinal = treatDay
         if (needsTreatment && productStep != null && tdFinal == null && !indoor) {
             notes.add("Обработка на открытом грунте не запланирована: $noWindowReason. Обработайте растение в помещении или теплице, либо повторите план, когда потеплеет.")
