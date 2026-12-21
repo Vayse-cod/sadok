@@ -574,6 +574,17 @@ private fun Engine.routeApi(m: String, path: String, query: Map<String, String>,
         return ok(jsonObjectOf("removed" to removed))
     }
 
+    // ---------- агроном: офлайн-диагностика по фото и план ухода по погоде ----------
+    if (path.startsWith("/api/v1/agro/")) {
+        return try {
+            routeAgro(m, path, query, body, now)
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            bad(e.message ?: "Некорректные данные")
+        }
+    }
+
     // ---------- отладочный демо-режим (только debug-сборка) ----------
     if (m == "POST" && path == "/api/v1/dev/seed-demo") {
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -581,6 +592,78 @@ private fun Engine.routeApi(m: String, path: String, query: Map<String, String>,
         val summer = body.bool("summer") ?: false
         seedDemo(summer)
         return ok(jsonObjectOf("ok" to true, "summer" to summer, "token" to DEMO_TOKEN))
+    }
+
+    return fail(404, "Метод API не найден: $m $path")
+}
+
+private fun optId(body: JsonObject, key: String = "id"): Long? {
+    val el = body.get(key) ?: return null
+    if (el.isJsonNull || !el.isJsonPrimitive) return null
+    val p = el.asJsonPrimitive
+    return try {
+        if (p.isNumber) p.asLong else p.asString.trim().toLongOrNull()
+    } catch (e: Exception) {
+        null
+    }
+}
+
+// Маршруты /api/v1/agro/ *: вызываются из HttpServer вне общей блокировки движка.
+private fun Engine.routeAgro(m: String, path: String, query: Map<String, String>, body: JsonObject, now: Instant): ApiResult {
+    if (m == "GET" && path == "/api/v1/agro/info") return ok(agroInfoJson())
+
+    if (m == "POST" && path == "/api/v1/agro/diagnose") {
+        val image = body.str("image") ?: bad("Прикрепите фото растения")
+        val thumb = optStr(body, "thumb", AgroApi.MAX_THUMB_CHARS) ?: ""
+        val mode = AgroMode.parse(optStr(body, "mode", 16))
+        return created(agroDiagnose(image, thumb, mode, now))
+    }
+
+    // ---- агроном по культуре из библиотеки (все культуры, подобранные по признакам) ----
+    if (m == "GET" && path == "/api/v1/agro/crops") return ok(agroCropsList())
+    if (m == "GET" && path == "/api/v1/agro/crop-groups") return ok(agroCropGroups())
+    if (m == "GET" && path.startsWith("/api/v1/agro/crop/")) {
+        val id = path.removePrefix("/api/v1/agro/crop/").trim('/')
+        if (id == "result" || id.isEmpty()) return fail(404, "Культура не найдена")
+        val crop = agroCropDetail(id) ?: return fail(404, "Культура не найдена в знаниях агронома")
+        return ok(crop)
+    }
+    if (m == "POST" && path == "/api/v1/agro/crop/result") {
+        val plantId = reqStr(body, "plant_id", 1, 60, "Культура")
+        val kind = reqStr(body, "kind", 1, 20, "Тип")
+        if (kind !in setOf("healthy", "disease", "pest")) bad("kind: выберите болезнь, вредителя или «здорово»")
+        val issueName = optStr(body, "name", 160)?.trim()?.takeIf { it.isNotEmpty() }
+        if (kind != "healthy" && issueName == null) bad("name: выберите болезнь или вредителя из списка культуры")
+        val mode = AgroMode.parse(optStr(body, "mode", 16))
+        return created(agroCropResult(plantId, kind, issueName, mode, now))
+    }
+
+    if (m == "GET" && path == "/api/v1/agro/history") {
+        val limit = (query["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 50)
+        return ok(agroHistoryList(limit))
+    }
+    if (m == "DELETE" && path == "/api/v1/agro/history") {
+        return ok(jsonObjectOf("ok" to true, "deleted" to agroHistoryClear()))
+    }
+    if (path.startsWith("/api/v1/agro/history/")) {
+        val raw = path.removePrefix("/api/v1/agro/history/").trim('/')
+        val id = raw.toLongOrNull() ?: return fail(404, "Запись журнала не найдена")
+        if (m == "GET") {
+            val rec = agroHistoryGet(id) ?: return fail(404, "Запись журнала не найдена")
+            return ok(rec)
+        }
+        if (m == "DELETE") {
+            return if (agroHistoryDelete(id)) ok(jsonObjectOf("ok" to true, "id" to id))
+            else fail(404, "Запись журнала не найдена")
+        }
+    }
+
+    if (m == "POST" && path == "/api/v1/agro/plan") {
+        val label = reqStr(body, "label", 1, 120, "Класс растения")
+        val mode = AgroMode.parse(optStr(body, "mode", 16))
+        val id = optId(body)
+        if (id != null && id <= 0) bad("id: некорректное значение")
+        return ok(agroPlanRefresh(id, label, mode, now))
     }
 
     return fail(404, "Метод API не найден: $m $path")

@@ -175,9 +175,9 @@ class HttpServer(private val engine: Engine, private val port: Int) {
                     respondJson(out, e.status, jsonObjectOf("detail" to e.detail))
                     return
                 }
-                // Проверка/скачивание обновлений ходят в GitHub по сети — не держим общую блокировку движка,
-                // чтобы не задерживать телеметрию и такт автополива.
-                val res = if (path.startsWith("/api/v1/update/")) {
+                // Проверка/скачивание обновлений ходят в GitHub по сети, а агроном считает модель и прогноз погоды —
+                // не держим общую блокировку движка, чтобы не задерживать телеметрию и такт автополива.
+                val res = if (path.startsWith("/api/v1/update/") || path.startsWith("/api/v1/agro/")) {
                     engine.handleOwnerApi(method, path, query, jsonBody, now, clientIp)
                 } else {
                     synchronized(engine.lock) { engine.handleOwnerApi(method, path, query, jsonBody, now, clientIp) }

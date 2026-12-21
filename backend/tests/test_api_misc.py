@@ -63,11 +63,11 @@ def test_geocode_validation_without_network(client):
 
 def test_library_endpoints(client):
     groups = client.get("/api/v1/library/groups").json()["groups"]
-    assert len(groups) == 8
+    assert len(groups) == 10
     assert all(g["count"] > 0 for g in groups)
     assert {g["id"] for g in groups} == {
-        "fruit_trees", "berry_plants", "vines", "vegetables", "herbs",
-        "ornamental_shrubs", "perennials", "annuals",
+        "fruit_trees", "berry_plants", "southern_crops", "vines", "vegetables", "field_crops",
+        "herbs", "ornamental_shrubs", "perennials", "annuals",
     }
 
     all_plants = client.get("/api/v1/library/plants").json()

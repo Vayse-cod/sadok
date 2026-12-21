@@ -13,7 +13,7 @@ import java.security.SecureRandom
 import java.util.UUID
 
 /** SQLite-хранилище приложения (порт схемы backend/app/db.py). */
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok.db", null, 2) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok.db", null, 3) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
     }
@@ -65,10 +65,12 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "sadok
         db.execSQL("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, level TEXT NOT NULL DEFAULT 'info', category TEXT NOT NULL DEFAULT 'system', message TEXT NOT NULL, ref TEXT)")
         db.execSQL("CREATE INDEX idx_events_ts ON events(ts)")
         createRemindersSchema(db)
+        createAgroSchema(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRemindersSchema(db) // идемпотентно, без потери данных
+        if (oldVersion < 3) createAgroSchema(db) // журнал агронома, идемпотентно
     }
 
     private fun createRemindersSchema(db: SQLiteDatabase) {

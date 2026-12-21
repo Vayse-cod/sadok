@@ -4,20 +4,24 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -31,6 +35,8 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import java.util.Locale
 
 /**
@@ -45,6 +51,10 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var engine: Engine
     private var errorOverlay: View? = null
+
+    // ---------- выбор фото для агронома (камера / галерея из WebView) ----------
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var cameraPhotoUri: Uri? = null
 
     private val uiHandler = Handler(Looper.getMainLooper())
 
@@ -110,7 +120,24 @@ class MainActivity : Activity() {
                 }
             }
         }
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                cameraPhotoUri = null
+                if (filePathCallback == null) return false
+                if (fileChooserParams?.isCaptureEnabled == true) {
+                    launchCameraChooser()
+                } else {
+                    showPhotoSourceDialog()
+                }
+                return true
+            }
+        }
         root.addView(webView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         progress = ProgressBar(this)
@@ -168,6 +195,105 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    // =========================================================================
+    //  Фото для агронома: <input type="file"> из WebView → камера или галерея
+    // =========================================================================
+
+    private fun showPhotoSourceDialog() {
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Фото растения")
+                .setItems(arrayOf("📷 Сделать фото", "🖼 Выбрать из галереи")) { _, which ->
+                    if (which == 0) launchCameraChooser() else launchGalleryChooser()
+                }
+                .setNegativeButton("Отмена") { _, _ -> cancelFileChooser() }
+                .setOnCancelListener { cancelFileChooser() }
+                .show()
+        } catch (e: Exception) {
+            Log.w(TAG, "Диалог выбора фото: ${e.message}")
+            cancelFileChooser()
+        }
+    }
+
+    private fun cancelFileChooser() {
+        val cb = filePathCallback
+        filePathCallback = null
+        cameraPhotoUri = null
+        try {
+            cb?.onReceiveValue(null)
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
+    private fun launchCameraChooser() {
+        try {
+            val dir = File(cacheDir, "agro_camera").apply { mkdirs() }
+            // Старые снимки из кэша удаляем, чтобы он не разрастался
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            dir.listFiles()?.forEach { f -> if (f.lastModified() < cutoff) f.delete() }
+            val photo = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photo)
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                clipData = ClipData.newRawUri("photo", uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if (intent.resolveActivity(packageManager) == null) {
+                cameraPhotoUri = null
+                Toast.makeText(this, "Камера не найдена — выберите фото из галереи", Toast.LENGTH_SHORT).show()
+                launchGalleryChooser()
+                return
+            }
+            cameraPhotoUri = uri
+            startActivityForResult(intent, REQ_PICK_PHOTO)
+        } catch (e: Exception) {
+            Log.w(TAG, "Камера недоступна: ${e.message}")
+            cameraPhotoUri = null
+            Toast.makeText(this, "Не удалось открыть камеру", Toast.LENGTH_SHORT).show()
+            launchGalleryChooser()
+        }
+    }
+
+    private fun launchGalleryChooser() {
+        try {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, REQ_PICK_PHOTO)
+        } catch (e: Exception) {
+            Log.w(TAG, "Галерея недоступна: ${e.message}")
+            Toast.makeText(this, "Не удалось открыть галерею", Toast.LENGTH_SHORT).show()
+            cancelFileChooser()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PICK_PHOTO) {
+            val cb = filePathCallback
+            filePathCallback = null
+            val fromCamera = cameraPhotoUri
+            cameraPhotoUri = null
+            val uri: Uri? = when {
+                resultCode != RESULT_OK -> null
+                fromCamera != null -> fromCamera
+                data?.data != null -> data.data
+                else -> data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }
+            try {
+                cb?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+            } catch (e: Exception) {
+                Log.w(TAG, "Передача фото в WebView: ${e.message}")
+            }
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     // =========================================================================
@@ -460,6 +586,13 @@ class MainActivity : Activity() {
             // ignore
         }
         try {
+            filePathCallback?.onReceiveValue(null)
+        } catch (e: Exception) {
+            // ignore
+        }
+        filePathCallback = null
+        cameraPhotoUri = null
+        try {
             if (::webView.isInitialized) {
                 webView.stopLoading()
                 webView.destroy()
@@ -472,5 +605,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val TAG = "SadokMain"
+        private const val REQ_PICK_PHOTO = 4107
     }
 }

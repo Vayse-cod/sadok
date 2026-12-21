@@ -4,9 +4,10 @@
 /* ============================================================
    1. КОНСТАНТЫ И УТИЛИТЫ
    ============================================================ */
-const TABS = ['today', 'library', 'garden', 'water', 'settings'];
+const TABS = ['today', 'agronom', 'library', 'garden', 'water', 'settings'];
 const TAB_META = {
   today: { icon: '🏡', label: 'Сегодня' },
+  agronom: { icon: '🩺', label: 'Агроном' },
   library: { icon: '📚', label: 'Библиотека' },
   garden: { icon: '🌱', label: 'Мой сад' },
   water: { icon: '💧', label: 'Полив' },
@@ -239,6 +240,21 @@ const state = {
   relay: null,
   update: null,
   updatePollTimer: null,
+  // Агроном: офлайн-диагностика по фото, план ухода по дням, журнал определений
+  agro: {
+    info: null,
+    crops: null, // компактный список всех культур библиотеки (знания агронома)
+    history: [],
+    total: 0,
+    result: null,
+    photo: null, // dataURL подготовленного снимка (до диагностики)
+    thumb: '', // миниатюра для журнала
+    mode: agroStoredMode(),
+    busy: false,
+    planBusy: false,
+    error: null,
+    manual: { open: false, query: '', loading: false, crop: null },
+  },
 };
 
 /* ============================================================
@@ -377,6 +393,7 @@ async function showTab(tab, { silent = false, keepScroll = false, force = false 
   try {
     let html;
     if (tab === 'today') { await loadToday(force); html = todayHtml(); }
+    else if (tab === 'agronom') { await loadAgroTab(); html = agronomHtml(); }
     else if (tab === 'library') { await loadLibrary(force); html = libraryHtml(); }
     else if (tab === 'garden') { await loadGardenTab(); html = gardenHtml(); }
     else if (tab === 'water') { await loadWaterTab(); html = waterHtml(); }
@@ -804,6 +821,7 @@ function todayHtml() {
   if (bp['4']) badges.push(`<span class="badge b-p4">К сведению: ${bp['4']}</span>`);
   return `
     ${weatherHtml(advice)}
+    ${agroBannerHtml()}
     ${updateBannerHtml()}
     ${state.nativeMode && (!state.server || !state.server.running || !state.server.ip) ? serverCardHtml() : ''}
     ${zones.length ? `<div class="section-title"><h2>Зоны полива</h2><span class="sub"><a href="#water" data-action="go" data-tab="water" style="text-decoration:none;font-weight:650">Управление →</a></span></div>
@@ -1735,6 +1753,104 @@ async function handleAction(el) {
     case 'close-modal': closeModal(); return;
     case 'confirm-yes': resolveConfirm(true); return;
     case 'confirm-no': resolveConfirm(false); return;
+
+    /* ---------- агроном: фото → диагноз → лечение/подкормка → план по дням ---------- */
+    case 'agro-pick': {
+      const inp = $('#agro-file');
+      if (inp && !state.agro.busy) inp.click();
+      return;
+    }
+    case 'agro-mode': {
+      await agroSetMode(el.dataset.mode);
+      return;
+    }
+    case 'agro-diagnose': {
+      await diagnoseAgroPhoto(el);
+      return;
+    }
+    case 'agro-reset': {
+      state.agro.result = null; state.agro.photo = null; state.agro.thumb = '';
+      state.agro.error = null;
+      state.agro.manual = { open: false, query: '', loading: false, crop: null };
+      renderAgro(false);
+      window.scrollTo(0, 0);
+      return;
+    }
+    case 'agro-manual-open': {
+      state.agro.manual.open = true;
+      renderAgro(true);
+      requestAnimationFrame(() => agroManualScroll());
+      return;
+    }
+    case 'agro-manual-pick-again': {
+      state.agro.manual = { open: true, query: '', loading: false, crop: null };
+      renderAgro(true);
+      requestAnimationFrame(() => agroManualScroll());
+      return;
+    }
+    case 'agro-manual-close': {
+      state.agro.manual.open = false; state.agro.manual.crop = null; state.agro.manual.query = '';
+      renderAgro(true);
+      return;
+    }
+    case 'agro-manual-back': {
+      state.agro.manual.crop = null; state.agro.manual.query = '';
+      renderAgro(true);
+      requestAnimationFrame(() => agroManualScroll());
+      return;
+    }
+    case 'agro-crop-select': {
+      await selectAgroCrop(el.dataset.id);
+      return;
+    }
+    case 'agro-crop-issue': {
+      await runAgroCropIssue(el);
+      return;
+    }
+    case 'agro-refresh-plan': {
+      await refreshAgroPlan(el);
+      return;
+    }
+    case 'agro-history-open': {
+      await openAgroHistory(Number(el.dataset.id));
+      return;
+    }
+    case 'agro-history-del': {
+      const id = Number(el.dataset.id);
+      if (!Number.isFinite(id)) return;
+      const yesDel = await confirmDialog({
+        title: 'Удалить запись?',
+        text: 'Определение и план ухода будут удалены из журнала на этом телефоне.',
+        confirmText: 'Удалить', danger: true,
+      });
+      if (!yesDel) return;
+      try {
+        await api('/agro/history/' + id, { method: 'DELETE' });
+        if (state.agro.result && Number(state.agro.result.id) === id) state.agro.result = null;
+        await loadAgroTab();
+        renderAgro();
+      } catch (e) {
+        if (e.status !== 401) toast(e.message || 'Не удалось удалить запись', 'err');
+      }
+      return;
+    }
+    case 'agro-history-clear': {
+      const yesClear = await confirmDialog({
+        title: 'Очистить журнал?',
+        text: 'Все сохранённые определения агронома будут удалены с телефона.',
+        confirmText: 'Очистить', danger: true,
+      });
+      if (!yesClear) return;
+      try {
+        await api('/agro/history', { method: 'DELETE' });
+        state.agro.result = null;
+        await loadAgroTab();
+        renderAgro();
+      } catch (e) {
+        if (e.status !== 401) toast(e.message || 'Не удалось очистить журнал', 'err');
+      }
+      return;
+    }
     default: return;
   }
 }
@@ -1948,6 +2064,12 @@ async function handleSubmit(form) {
 
 /* ---------- change / input ---------- */
 async function handleChange(el) {
+  if (el.dataset.change === 'agro-file') {
+    const file = el.files && el.files[0];
+    el.value = '';
+    if (file) await onAgroFileSelected(file);
+    return;
+  }
   if (el.dataset.change === 'relay-tls') {
     const form = el.closest('form');
     const portEl = form && form.querySelector('[name="port"]');
@@ -1984,6 +2106,11 @@ async function handleChange(el) {
 }
 
 function handleInput(e) {
+  if (e.target && e.target.id === 'agro-crop-search') {
+    state.agro.manual.query = e.target.value || '';
+    renderAgroCropList();
+    return;
+  }
   if (e.target && e.target.id === 'lib-search') {
     state.libQuery = e.target.value || '';
     renderLibraryList();
@@ -2029,6 +2156,553 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleWaterPoll(); });
+
+/* ============================================================
+   12.5. АГРОНОМ: ФОТО → ДИАГНОЗ → ЛЕЧЕНИЕ/ПОДКОРМКА → ПЛАН ПО ДНЯМ
+   ============================================================ */
+function agroStoredMode() {
+  try { return localStorage.getItem('sadok_agro_mode') === 'indoor' ? 'indoor' : 'outdoor'; }
+  catch (e) { return 'outdoor'; }
+}
+function agroStoreMode(mode) {
+  try { localStorage.setItem('sadok_agro_mode', mode); } catch (e) { /* ignore */ }
+}
+function agroKindBadge(r) {
+  if (r.kind === 'healthy') return { cls: 'b-ok', icon: '✅' };
+  if (r.kind === 'pest') return { cls: 'b-p1', icon: '🐛' };
+  return { cls: 'b-p2', icon: '🦠' };
+}
+
+async function loadAgroTab() {
+  const a = state.agro;
+  if (!a.info) a.info = await api('/agro/info');
+  if (!Array.isArray(a.crops)) {
+    const cr = await api('/agro/crops');
+    a.crops = (cr && cr.items) || [];
+  }
+  const res = await api('/agro/history?limit=20');
+  a.history = (res && res.items) || [];
+  a.total = Number(res && res.total) || a.history.length;
+}
+
+function agroBannerHtml() {
+  return `<button type="button" class="agro-promo" data-action="go" data-tab="agronom">
+    <span class="agro-promo-ico" aria-hidden="true">🩺</span>
+    <span class="agro-promo-text"><b>Агроном по фото</b><span>Определить растение и болезнь, лечение, подкормка и план ухода по погоде — бесплатно и офлайн</span></span>
+    <span class="agro-promo-arrow" aria-hidden="true">›</span>
+  </button>`;
+}
+
+function agroHeroHtml() {
+  const info = state.agro.info || {};
+  const photoCrops = (info.crops || []).map((c) => esc(c)).join(', ');
+  const totalCrops = (state.agro.crops || []).length;
+  const cover = info.classes_count
+    ? `Фото-модель знает ${info.classes_count} состояний по ${info.crops_count} культурам (${photoCrops}). А в библиотеке и знаниях агронома — ${totalCrops || 'все'} культур, которые выращивают в России: от яблони и томата до арбуза, риса, льна и лимона. Для любой культуры, которой нет среди 14, выберите её вручную — агроном подберёт болезнь или вредителя по признакам, лечение, подкормку и план по погоде.`
+    : 'Сфотографируйте растение или выберите культуру из библиотеки — агроном подскажет диагноз, уход и план по погоде.';
+  return `<div class="card agro-hero">
+    <div class="agro-hero-head">
+      <div class="agro-hero-ico" aria-hidden="true">🩺</div>
+      <div style="min-width:0">
+        <h2>Агроном</h2>
+        <div class="small muted">Бесплатно · офлайн · фото не покидает телефон</div>
+      </div>
+    </div>
+    <p class="agro-hero-p">Сфотографируйте лист или растение целиком — агроном определит культуру, болезнь или вредителя, подскажет лечение и подкормку и распишет уход по дням с учётом погоды в вашем саду. Если растение не из 14 культур фото-модели — выберите его в библиотеке: подберём болезнь или вредителя по признакам.</p>
+    <p class="agro-hero-p small">${cover}</p>
+  </div>`;
+}
+
+function agroModeHtml() {
+  const m = state.agro.mode;
+  return `<div class="card agro-mode-card">
+    <div class="small muted" style="margin-bottom:6px">Где находится растение — от этого зависят план и погодные задачи:</div>
+    <div class="agro-mode-row" role="group" aria-label="Где растёт растение">
+      <button type="button" class="chip${m === 'indoor' ? '' : ' active'}" data-action="agro-mode" data-mode="outdoor">🌳 На участке</button>
+      <button type="button" class="chip${m === 'indoor' ? ' active' : ''}" data-action="agro-mode" data-mode="indoor">🏠 В теплице / дома</button>
+    </div>
+  </div>`;
+}
+
+function agroPhotoHtml() {
+  const a = state.agro;
+  if (a.busy) {
+    if (a.manual.open) return ''; // индикатор показывает карточка подбора по культуре
+    return `<div class="card agro-busy"><span class="spinner"></span><div>
+      <b>Агроном изучает фото…</b>
+      <div class="small muted">Нейросеть работает прямо на телефоне, затем сверяет лечение с библиотекой и прогнозом погоды. Обычно 3–10 секунд.</div>
+    </div></div>`;
+  }
+  if (a.photo) {
+    return `<div class="card agro-draft">
+      <div class="agro-preview"><img src="${a.photo}" alt="Фото растения для диагностики"></div>
+      <div class="agro-draft-actions">
+        <button type="button" class="btn btn-primary btn-lg" style="flex:1;min-width:0" data-action="agro-diagnose">🔎 Определить растение и диагноз</button>
+        <button type="button" class="btn btn-secondary btn-icon" data-action="agro-pick" aria-label="Выбрать другое фото" title="Выбрать другое фото">🔄</button>
+      </div>
+      <div class="small muted mt8">Фото уменьшено для анализа и обрабатывается только на устройстве. Режим: ${a.mode === 'indoor' ? 'в теплице / дома' : 'на участке'}.</div>
+    </div>`;
+  }
+  const total = (state.agro.crops || []).length || 1;
+  return `<div class="card agro-pick-card">
+    <button type="button" class="btn btn-primary btn-lg btn-block" data-action="agro-pick">📷 Сфотографировать или выбрать фото</button>
+    <div class="small muted mt8">Лучше всего — один лист или небольшой участок растения крупным планом при дневном свете. Фото-модель распознаёт 14 культур (яблоня, голубика, вишня, кукуруза, виноград, апельсин, персик, перец, картофель, малина, соя, тыква/кабачок, земляника, томат).</div>
+    <button type="button" class="btn btn-secondary btn-block mt10" data-action="agro-manual-open">🌱 Выбрать культуру из библиотеки (${total})</button>
+    <div class="small muted mt8">Любая культура, которую выращивают в России: подберём болезнь или вредителя по признакам, лечение, подкормку и план по погоде — без фото-модели.</div>
+  </div>`;
+}
+
+function agroCropListHtml() {
+  const a = state.agro, m = a.manual;
+  const all = a.crops || [];
+  const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е');
+  const q = norm(m.query).trim();
+  const items = q ? all.filter((c) => norm(c.name + ' ' + c.latin + ' ' + c.group_name).includes(q)) : all;
+  if (!items.length) {
+    return `<div class="small muted" style="padding:14px 4px">Ничего не нашлось. Попробуйте другое название или очистите поиск.</div>`;
+  }
+  let html = '';
+  let lastGroup = '';
+  for (const c of items) {
+    if (c.group_name !== lastGroup) {
+      lastGroup = c.group_name;
+      html += `<div class="agro-crop-group">${esc(c.group_name)}</div>`;
+    }
+    html += `<button type="button" class="agro-crop-item" data-action="agro-crop-select" data-id="${esc(c.id)}">
+      <span class="agro-crop-name"><b>${esc(c.name)}</b><span class="small muted">${esc(c.latin)}</span></span>
+      ${c.photo_classes_count ? `<span class="badge b-sky" title="Культуру распознаёт и фото-модель">📷 ${c.photo_classes_count}</span>` : ''}
+      <span class="agro-crop-arrow" aria-hidden="true">›</span>
+    </button>`;
+  }
+  return html;
+}
+
+function agroIssueBtn(kind, name, title, sub, icon) {
+  return `<button type="button" class="agro-issue-btn" data-action="agro-crop-issue" data-kind="${esc(kind)}"${name ? ` data-name="${esc(name)}"` : ''}>
+    <span class="agro-issue-ico" aria-hidden="true">${icon}</span>
+    <span class="agro-issue-text"><b>${esc(title)}</b><span class="small muted">${esc(sub || '')}</span></span>
+    <span class="agro-crop-arrow" aria-hidden="true">›</span>
+  </button>`;
+}
+
+function agroManualCropHtml(c) {
+  const busy = state.agro.busy;
+  const head = `<div class="section-title"><h2>Подбор по культуре</h2><button type="button" class="btn btn-ghost btn-sm" data-action="agro-manual-close">Закрыть</button></div>`;
+  if (busy) {
+    return `<div id="agro-manual">${head}<div class="card agro-busy"><span class="spinner"></span><div>
+      <b>Агроном подбирает лечение и план…</b>
+      <div class="small muted">${esc(c.name)}: сверяем признаки с болезнями и вредителями, составляем уход и план по погоде.</div>
+    </div></div></div>`;
+  }
+  const diseases = (c.diseases || []).map((d) => agroIssueBtn('disease', d.name, d.name, d.symptoms, '🦠')).join('');
+  const pests = (c.pests || []).map((d) => agroIssueBtn('pest', d.name, d.name, d.symptoms, '🐛')).join('');
+  const photoBadge = (c.photo_classes || []).length
+    ? `<span class="badge b-sky">📷 фото-модель: ${c.photo_classes.length} классов</span>`
+    : `<span class="badge b-neutral">подбор по признакам</span>`;
+  return `<div id="agro-manual">${head}
+    <div class="card agro-manual-crop">
+      <div class="agro-manual-head">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="agro-manual-back">‹ Другая культура</button>
+        ${photoBadge}
+      </div>
+      <div class="agro-crop-title"><b>${esc(c.name)}</b> <span class="small muted">${esc(c.latin || '')}${c.group_name ? ' · ' + esc(c.group_name) : ''}</span></div>
+      <p class="small muted agro-manual-summary">${esc(c.summary || '')}</p>
+      <div class="agro-block-title">Шаг 2 из 2 — что беспокоит?</div>
+      <div class="agro-issue-list">
+        ${agroIssueBtn('healthy', '', 'Растение здорово / общий уход', 'Профилактика, подкормка по сезону и план работ по погоде', '🌿')}
+        ${diseases}${pests}
+      </div>
+      <div class="small muted mt8">Болезни, вредители, лечение и профилактика — из знаний агронома по этой культуре (препараты проверены по рознице РФ, аудит 19.12.2026).</div>
+    </div>
+  </div>`;
+}
+
+function agroManualHtml() {
+  const a = state.agro, m = a.manual;
+  if (!m.open) return '';
+  if (m.loading) {
+    return `<div id="agro-manual"><div class="section-title"><h2>Подбор по культуре</h2><button type="button" class="btn btn-ghost btn-sm" data-action="agro-manual-close">Закрыть</button></div>
+      <div class="card agro-busy"><span class="spinner"></span><div><b>Загружаем знания по культуре…</b></div></div></div>`;
+  }
+  if (m.crop) return agroManualCropHtml(m.crop);
+  const total = (a.crops || []).length;
+  return `<div id="agro-manual">
+    <div class="section-title"><h2>Подбор по культуре и признакам</h2><button type="button" class="btn btn-ghost btn-sm" data-action="agro-manual-close">Закрыть</button></div>
+    <div class="card agro-manual-pick">
+      <div class="small muted" style="margin-bottom:8px">Шаг 1 из 2 — выберите культуру (${total} культур, которые выращивают в России). Шаг 2 — выберите, что беспокоит, или «здорово».</div>
+      <input type="search" id="agro-crop-search" class="agro-search" placeholder="Поиск: томат, огурец, рожь, лимон…" value="${esc(m.query || '')}" autocomplete="off" aria-label="Поиск культуры">
+      <div id="agro-crop-list" class="agro-crop-list">${agroCropListHtml()}</div>
+    </div>
+  </div>`;
+}
+
+function agroErrorHtml() {
+  const e = state.agro.error;
+  if (!e) return '';
+  return `<div class="agro-error" role="alert">⚠️ ${esc(e)}</div>`;
+}
+
+function agroListHtml(items, cls) {
+  const arr = (items || []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!arr.length) return '';
+  return `<ul class="${cls}">${arr.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+}
+
+function agroPlanHtml(plan) {
+  if (!plan) return '';
+  const modeLabel = plan.mode_label || (plan.mode === 'indoor' ? 'В теплице / дома' : 'На участке');
+  const place = plan.place ? plan.place : 'место сада не указано';
+  const weatherSrc = plan.has_weather ? 'прогноз Open-Meteo' : 'без прогноза погоды';
+  const daysHtml = (plan.days || []).map((d) => {
+    const temps = (d.tmin !== null && d.tmin !== undefined && d.tmax !== null && d.tmax !== undefined)
+      ? `${fmtTemp(d.tmin)}…${fmtTemp(d.tmax)}` : '';
+    const rain = (d.precip !== null && d.precip !== undefined && Number(d.precip) >= 0.1)
+      ? ` · 💧 ${fmtNum(d.precip, 1)} мм` : '';
+    const wind = (d.wind !== null && d.wind !== undefined && Number(d.wind) >= 0.5)
+      ? ` · 💨 ${fmtNum(d.wind, 0)} м/с` : '';
+    const tasks = (d.tasks || []).map((t) => `<div class="agro-task">
+        <div class="agro-task-ico" aria-hidden="true">${esc(t.icon || '•')}</div>
+        <div class="agro-task-body">
+          <div class="agro-task-title">${esc(t.title || '')}${t.window ? ` <span class="badge b-sky">⏰ ${esc(t.window)}</span>` : ''}</div>
+          <div class="agro-task-detail">${esc(t.detail || '')}</div>
+        </div>
+      </div>`).join('');
+    const body = tasks || `<div class="agro-task-empty small muted">${esc(d.empty_note || 'Плановых работ нет')}</div>`;
+    return `<div class="agro-day${d.is_today ? ' today' : ''}${tasks ? '' : ' calm'}">
+      <div class="agro-day-head">
+        <div class="agro-day-date"><b>${esc(d.day_label || d.weekday || '')}</b><span>${esc(d.date_label || '')}</span></div>
+        <div class="agro-day-weather">${esc(d.emoji || '📅')} <span>${esc(d.description || '')}</span>${temps ? ` <b class="nowrap">${esc(temps)}</b>` : ''}<span class="agro-day-extra">${rain}${wind}</span></div>
+      </div>
+      ${body}
+    </div>`;
+  }).join('');
+  const notes = (plan.notes || []).map((n) => `<div class="agro-note">ℹ️ ${esc(n)}</div>`).join('');
+  const cta = !plan.has_weather
+    ? `<div class="mt8"><button type="button" class="btn btn-secondary btn-sm" data-action="go" data-tab="settings">⚙️ Указать место сада</button></div>` : '';
+  return `<div class="section-title"><h2>План ухода по дням</h2><span class="sub">${esc(modeLabel)} · ${esc(plan.season_label || '')}</span></div>
+  <div class="card agro-plan">
+    <div class="agro-plan-meta">
+      <span>📍 ${esc(place)}</span><span>🌤 ${esc(weatherSrc)}</span><span>🗓 ${esc(plan.generated_label || '')}</span>
+    </div>
+    ${notes}
+    <div class="agro-days">${daysHtml}</div>
+    <div class="agro-plan-foot small muted">План учитывает прогноз погоды в точке сада. Кнопка «Обновить план по погоде» пересчитает его по свежему прогнозу.${plan.has_weather ? '' : ' Сейчас прогноз недоступен — задачи составлены по сезону.'}</div>
+    ${cta}
+  </div>`;
+}
+
+function renderAgroCropList() {
+  const el = $('#agro-crop-list');
+  if (el) el.innerHTML = agroCropListHtml();
+}
+
+function agroManualScroll() {
+  const el = $('#agro-manual');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function selectAgroCrop(id) {
+  const a = state.agro, m = a.manual;
+  if (!id || m.loading || a.busy) return;
+  m.loading = true;
+  renderAgro(true);
+  try {
+    const crop = await api('/agro/crop/' + encodeURIComponent(id));
+    m.crop = crop;
+    m.query = '';
+  } catch (e) {
+    if (e.status === 401) { m.loading = false; return; }
+    toast(e.message || 'Не удалось открыть культуру', 'err');
+  } finally {
+    m.loading = false;
+  }
+  renderAgro(true);
+  requestAnimationFrame(() => agroManualScroll());
+}
+
+async function runAgroCropIssue(el) {
+  const a = state.agro, m = a.manual;
+  const crop = m.crop;
+  if (!crop || a.busy) return;
+  const kind = el.dataset.kind || 'healthy';
+  const name = kind === 'healthy' ? undefined : (el.dataset.name || '');
+  if (kind !== 'healthy' && !name) return;
+  a.busy = true;
+  a.error = null;
+  renderAgro(true);
+  try {
+    const body = { plant_id: crop.id, kind, mode: a.mode };
+    if (name) body.name = name;
+    const res = await api('/agro/crop/result', { method: 'POST', body });
+    a.result = res;
+    m.open = false; m.crop = null; m.query = '';
+    try { await loadAgroTab(); } catch (e2) { /* журнал догрузится позже */ }
+  } catch (e) {
+    if (e && e.status === 401) { a.busy = false; return; }
+    a.error = (e && e.message) || 'Не удалось подобрать лечение. Попробуйте ещё раз.';
+  } finally {
+    a.busy = false;
+  }
+  renderAgro(true);
+  const anchor = $('#agro-result-anchor');
+  if (anchor && a.result) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function agroResultHtml(r) {
+  if (!r) return '';
+  const isLib = r.source === 'library';
+  const kb = agroKindBadge(r);
+  const lib = r.library || {};
+  const thumb = r.thumb
+    ? `<img class="agro-thumb" src="${esc(r.thumb)}" alt="">`
+    : (isLib && lib.photo ? `<img class="agro-thumb" src="/static/${encodeURI(lib.photo)}" alt="">` : '');
+  const top = (r.top || []).filter((t) => t.label !== r.label).slice(0, 2);
+  const pct = Math.round(Number(r.confidence || 0) * 100);
+  const altText = top.map((t) => `${esc(t.crop)} — ${esc(t.condition)} (${Math.round(Number(t.confidence || 0) * 100)}%)`).join('; ');
+  const variants = Number(r.variants || 0);
+  const agreement = r.agreement === null || r.agreement === undefined ? 1 : Number(r.agreement);
+  const agreed = Math.round(agreement * (variants || 1));
+  const splitCheck = variants > 1 && agreement < 0.8;
+  const lowNote = !isLib && !r.confident
+    ? `<div class="agro-warn">⚠️ <b>${pct < 40 ? 'Низкая уверенность' : 'Модель не уверена'} (${pct}%).</b> ${splitCheck ? `Проверка кадра в ${variants} вариантах (зеркало, масштаб, яркость) дала разные ответы — совпали ${agreed} из ${variants}. Вероятно, снимок нечёткий или это не крупный план растения. ` : ''}Возможно, растение не из поддерживаемых культур${altText ? `. Похожие варианты: ${altText}` : ''}. Сфотографируйте один лист крупным планом при хорошем дневном свете или выберите культуру вручную ниже.</div>`
+    : '';
+  const checkLine = !isLib && variants > 1
+    ? `<div class="agro-check small muted">🔍 Проверка кадра: ${variants} вариантов (зеркало, масштаб, яркость), согласие ${Math.round(agreement * 100)}%${splitCheck ? ' — ответам стоит доверять с осторожностью' : ''}.</div>`
+    : '';
+  const libHtml = lib.plant_id
+    ? `<div class="agro-lib">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="open-plant" data-id="${esc(lib.plant_id)}">📚 ${esc(lib.plant_name || 'Карточка культуры')} в библиотеке</button>
+        ${lib.disease_name ? `<span class="small muted">${isLib ? 'Болезнь/вредитель' : 'Статья'}: ${esc(lib.disease_name)}</span>` : ''}
+      </div>` : '';
+  const treatments = (r.treatment || []).map((x) => String(x || '').trim()).filter(Boolean);
+  const modeLabel = (r.plan && r.plan.mode_label) || (r.mode === 'indoor' ? 'В теплице / дома' : 'На участке');
+  const kindBadge = isLib
+    ? `<span class="badge b-p3">🌱 Подбор по культуре</span>`
+    : `<span class="badge ${r.confident ? 'b-p3' : 'b-p2'}">${esc(r.confidence_label || (pct + '%'))}</span>`;
+  const disclaimer = isLib
+    ? `⚠️ Подбор по признакам носит рекомендательный характер и не заменяет лабораторный анализ. Препараты и удобрения применяйте строго по инструкции производителя, соблюдайте срок ожидания до сбора урожая и меры личной безопасности; во время обработки рядом не должны находиться дети, беременные и домашние животные.`
+    : `⚠️ Диагноз по фото носит рекомендательный характер и не заменяет лабораторный анализ. Препараты и удобрения применяйте строго по инструкции производителя, соблюдайте срок ожидания до сбора урожая и меры личной безопасности; во время обработки рядом не должны находиться дети, беременные и домашние животные.`;
+  return `<div id="agro-result-anchor"></div>
+  <div class="section-title"><h2>Заключение агронома</h2><span class="sub">${esc(fmtDateTime(r.created_at))}</span></div>
+  <div class="card agro-result">
+    <div class="agro-result-head">
+      ${thumb}
+      <div class="agro-result-title">
+        <div class="agro-crop">${esc(r.crop)}${r.crop_latin ? ` <span class="small muted">${esc(r.crop_latin)}</span>` : ''}</div>
+        <h3 class="agro-condition">${esc(r.condition)}</h3>
+        <div class="tag-row">
+          <span class="badge ${kb.cls}">${kb.icon} ${esc(r.kind_label)}</span>
+          ${kindBadge}
+          <span class="badge b-neutral">${esc(modeLabel)}</span>
+        </div>
+      </div>
+    </div>
+    ${lowNote}
+    <p class="agro-summary">${esc(r.summary || '')}</p>
+    ${checkLine}
+    ${r.symptoms ? `<div class="agro-block"><div class="agro-block-title">🔎 Признаки</div><p class="agro-text">${esc(r.symptoms)}</p></div>` : ''}
+    ${treatments.length ? `<div class="agro-block"><div class="agro-block-title">🧪 Что делать</div><ol class="steps">${treatments.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></div>` : ''}
+    ${(r.prevention || []).length ? `<div class="agro-block"><div class="agro-block-title">🛡 Профилактика</div>${agroListHtml(r.prevention, 'info-list')}</div>` : ''}
+    ${(r.fertilizing || []).length ? `<div class="agro-block"><div class="agro-block-title">🌿 Подкормка</div>${agroListHtml(r.fertilizing, 'info-list')}</div>` : ''}
+    ${libHtml}
+    <div class="danger-note mt12">${esc(disclaimer)}</div>
+    <div class="agro-result-actions">
+      <button type="button" class="btn btn-primary btn-block" data-action="agro-refresh-plan"${state.agro.planBusy ? ' disabled' : ''}>${state.agro.planBusy ? '<span class="spinner"></span> Считаем прогноз…' : '🔄 Обновить план по погоде'}</button>
+      ${isLib
+        ? `<button type="button" class="btn btn-secondary btn-block" data-action="agro-manual-pick-again">🌱 Выбрать другую культуру или признак</button>`
+        : `<button type="button" class="btn btn-secondary btn-block" data-action="agro-manual-open">🌱 Другая культура — подобрать по признакам</button>`}
+      <button type="button" class="btn btn-secondary btn-block" data-action="agro-reset">📷 Определить другое растение</button>
+    </div>
+  </div>
+  ${agroPlanHtml(r.plan)}`;
+}
+
+function agroHistoryHtml() {
+  const a = state.agro;
+  if (!a.history.length) return '';
+  const items = a.history.map((it) => {
+    const kb = agroKindBadge(it);
+    return `<div class="agro-hist-row">
+      <button type="button" class="agro-hist-main" data-action="agro-history-open" data-id="${esc(String(it.id))}">
+        ${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : `<span class="agro-hist-ico" aria-hidden="true">🩺</span>`}
+        <span class="agro-hist-text"><b>${esc(it.crop)} — ${esc(it.condition)}</b><span class="small muted">${esc(fmtDateTime(it.created_at))} · ${esc(it.confidence_label || '')}</span></span>
+        <span class="badge ${kb.cls}">${esc(it.kind_label)}</span>
+      </button>
+      <button type="button" class="agro-hist-del" data-action="agro-history-del" data-id="${esc(String(it.id))}" aria-label="Удалить запись" title="Удалить запись">✕</button>
+    </div>`;
+  }).join('');
+  return `<div class="section-title"><h2>Журнал определений</h2>${a.total ? `<button type="button" class="btn btn-ghost btn-sm" data-action="agro-history-clear">Очистить</button>` : ''}</div>
+  <div class="card agro-history">${items}</div>`;
+}
+
+function agronomHtml() {
+  return `${agroHeroHtml()}
+    ${agroModeHtml()}
+    ${agroManualHtml()}
+    ${agroErrorHtml()}
+    ${agroPhotoHtml()}
+    ${agroResultHtml(state.agro.result)}
+    ${agroHistoryHtml()}
+    <input type="file" id="agro-file" accept="image/*" hidden tabindex="-1" data-change="agro-file" aria-label="Фото растения">
+  `;
+}
+
+function renderAgro(keepScroll = true) {
+  if (state.tab !== 'agronom') return;
+  const view = $('#view');
+  if (!view) return;
+  const y = window.scrollY;
+  view.innerHTML = agronomHtml();
+  if (keepScroll) requestAnimationFrame(() => window.scrollTo(0, y));
+}
+
+function loadAgroImage(file) {
+  return new Promise((resolve, reject) => {
+    let url = '';
+    try { url = URL.createObjectURL(file); } catch (e) { reject(new Error('файл недоступен')); return; }
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('формат не поддерживается')); };
+    img.src = url;
+  });
+}
+
+function drawAgroJpeg(img, maxSide, quality) {
+  const w0 = img.naturalWidth || img.width || 0;
+  const h0 = img.naturalHeight || img.height || 0;
+  if (!w0 || !h0) throw new Error('пустое изображение');
+  const scale = Math.min(1, maxSide / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale));
+  const h = Math.max(1, Math.round(h0 * scale));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h); // EXIF-ориентация учитывается браузером
+  return c.toDataURL('image/jpeg', quality);
+}
+
+async function onAgroFileSelected(file) {
+  const a = state.agro;
+  a.error = null;
+  if (!file) return;
+  const isImageType = /^image\//.test(file.type || '');
+  const okName = /\.(jpe?g|png|webp|bmp|gif|heic|heif)$/i.test(file.name || '');
+  if (!isImageType && !okName) {
+    a.error = 'Это не похоже на фото. Выберите изображение (JPG или PNG).';
+    renderAgro();
+    return;
+  }
+  if (file.size > 30 * 1024 * 1024) {
+    a.error = 'Файл слишком большой (больше 30 МБ). Выберите фото поменьше.';
+    renderAgro();
+    return;
+  }
+  try {
+    const img = await loadAgroImage(file);
+    const main = drawAgroJpeg(img, 720, 0.84);
+    const thumb = drawAgroJpeg(img, 144, 0.72);
+    if (main.length > 1800000) {
+      throw new Error('снимок слишком детальный');
+    }
+    a.photo = main;
+    a.thumb = thumb;
+    a.result = null;
+  } catch (e) {
+    a.photo = null; a.thumb = ''; a.result = null;
+    a.error = 'Не удалось прочитать фото' + (e && e.message ? ' (' + e.message + ')' : '') + '. Попробуйте JPG или PNG, снятый камерой телефона.';
+  }
+  renderAgro(false);
+  requestAnimationFrame(() => {
+    const target = document.querySelector('.agro-draft, .agro-error');
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    else window.scrollTo(0, 0);
+  });
+}
+
+async function diagnoseAgroPhoto(btn) {
+  const a = state.agro;
+  if (!a.photo || a.busy) return;
+  a.busy = true;
+  a.error = null;
+  renderAgro(true);
+  try {
+    const res = await api('/agro/diagnose', { method: 'POST', body: { image: a.photo, thumb: a.thumb, mode: a.mode } });
+    a.result = res;
+    a.photo = null;
+    a.thumb = '';
+    a.manual = { open: false, query: '', loading: false, crop: null };
+    try { await loadAgroTab(); } catch (e2) { /* журнал догрузится при следующем открытии */ }
+  } catch (e) {
+    if (e && e.status === 401) { a.busy = false; return; }
+    a.error = (e && e.message) || 'Не удалось выполнить диагностику. Попробуйте ещё раз.';
+  } finally {
+    a.busy = false;
+  }
+  renderAgro(true);
+  const anchor = $('#agro-result-anchor');
+  if (anchor && a.result) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function refreshAgroPlan(btn) {
+  const a = state.agro;
+  const r = a.result;
+  if (!r || a.planBusy) return;
+  a.planBusy = true;
+  renderAgro(true);
+  try {
+    const res = await api('/agro/plan', { method: 'POST', body: { label: r.label, mode: a.mode, id: r.id } });
+    if (res && res.plan) {
+      r.plan = res.plan;
+      r.mode = res.mode || a.mode;
+    }
+    toast('План обновлён по погоде', 'ok');
+  } catch (e) {
+    if (e.status !== 401) toast(e.message || 'Не удалось обновить план', 'err');
+  } finally {
+    a.planBusy = false;
+  }
+  renderAgro(true);
+}
+
+async function agroSetMode(mode) {
+  const a = state.agro;
+  const next = mode === 'indoor' ? 'indoor' : 'outdoor';
+  if (a.busy || a.planBusy || a.mode === next) return;
+  a.mode = next;
+  agroStoreMode(next);
+  renderAgro(true);
+  if (a.result) await refreshAgroPlan();
+}
+
+async function openAgroHistory(id) {
+  const a = state.agro;
+  if (!Number.isFinite(id)) return;
+  try {
+    const rec = await api('/agro/history/' + encodeURIComponent(String(id)));
+    a.result = rec;
+    a.photo = null;
+    a.thumb = '';
+    a.error = null;
+    a.manual = { open: false, query: '', loading: false, crop: null };
+    const m = rec.mode || (rec.plan && rec.plan.mode);
+    a.mode = m === 'indoor' ? 'indoor' : 'outdoor';
+    agroStoreMode(a.mode);
+    renderAgro(false);
+    const anchor = $('#agro-result-anchor');
+    if (anchor) anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    if (e.status === 401) return;
+    if (e.status === 404) {
+      toast('Запись не найдена', 'err');
+      try { await loadAgroTab(); } catch (e2) { /* ignore */ }
+      renderAgro();
+      return;
+    }
+    toast(e.message || 'Не удалось открыть запись', 'err');
+  }
+}
 
 /* ============================================================
    13. ЗАПУСК

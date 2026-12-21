@@ -2,7 +2,7 @@
 
 Интерактивная документация OpenAPI: `http://<сервер>:8000/docs`. Ниже — сводка для интеграций и отладки.
 
-> **Версии.** Большинство маршрутов `/api/v1/*` и протокол `/api/device/*` одинаковы в Python-сервере и Android-приложении. Разделы в конце («MQTT-ретранслятор», «Напоминания», «Отладочные эндпоинты») относятся только к **Android-приложению** (в Python-версии этих маршрутов нет — 404); общий фронтенд скрывает соответствующие блоки, если они недоступны. В Android-сборке `/api/v1/library/plants` отдаёт 118 культур (8 групп, ленивая загрузка из `.jsonz` + `index.json`), а `/health` показывает `plants_in_library`, `library_errors`, `version`.
+> **Версии.** Большинство маршрутов `/api/v1/*` и протокол `/api/device/*` одинаковы в Python-сервере и Android-приложении. Разделы в конце («MQTT-ретранслятор», «Напоминания», «Отладочные эндпоинты») относятся только к **Android-приложению** (в Python-версии этих маршрутов нет — 404); общий фронтенд скрывает соответствующие блоки, если они недоступны. В Android-сборке `/api/v1/library/plants` отдаёт 220 культур (10 групп, ленивая загрузка из `.jsonz` + `index.json`), а `/health` показывает `plants_in_library`, `library_errors`, `version`.
 
 Базовый URL: `http://<сервер>:8000`. Время — ISO-8601 UTC (`2026-06-15T03:30:00+00:00`).
 
@@ -92,6 +92,25 @@
   "time_window": "сейчас (до 09:00)", "done_kind": null, "date": "2026-06-15"
 }
 ```
+
+## Агроном (только Android, 1.6+)
+
+Встроенный бесплатный офлайн-агроном: фото-модель PlantVillage (LiteRT, 38 классов по 14 культурам) и знания по всем 220 культурам библиотеки. Фото обрабатывается на телефоне; наружу уходит только запрос погоды Open-Meteo. Маршруты `/api/v1/agro/*` обрабатываются вне общей блокировки движка. Тело запроса — JSON, как у остальных `/api/v1/*`; лимит тела 2 МБ.
+
+| Метод и путь | Назначение |
+|---|---|
+| `GET /api/v1/agro/info` | Модель, лицензия, 38 классов/14 культур, порог уверенности, топ-K, горизонт плана |
+| `POST /api/v1/agro/diagnose` | `{image: \"data:image/jpeg;base64,…\" (или base64), thumb?, mode?: \"outdoor\"|\"indoor\"}` → 201: диагноз (crop, crop_latin, condition, kind: `healthy|disease|pest`, confidence, `confident`, confidence_label, summary, symptoms, treatment[], prevention[], fertilizing[], library{}, top[3], `variants`, `agreement`, `source: \"photo\"`, `plan`) + `id`/`created_at`; запись в журнал |
+| `GET /api/v1/agro/crops` | Компактный список всех 220 культур (`id`, `name`, `latin`, `group`, `group_name`, `photo_classes_count`, `diseases_count`, `pests_count`) |
+| `GET /api/v1/agro/crop/{id}` | Полная карточка знаний агронома по культуре: `summary`, `photo_classes`, `care`, `feeding`, `seasonal`, `diseases[]`, `pests[]` (с фото) |
+| `POST /api/v1/agro/crop/result` | `{plant_id, kind: \"healthy\"|\"disease\"|\"pest\", name?, mode?}` → 201: подбор по культуре из библиотеки (лечение/профилактика/подкормка/план, `source: \"library\"`, `confidence_label: \"подбор по культуре\"`) + запись в журнал |
+| `POST /api/v1/agro/plan` | `{id?, label?, mode?}` — пересчёт плана по свежему прогнозу; с `id` обновляет сохранённый результат (для записей из библиотеки `label` не обязан совпадать с классом модели) |
+| `GET /api/v1/agro/history?limit=20` | Журнал определений (последние сверху): `id`, `created_at`, `label`, `crop`, `condition`, `kind`, `kind_label`, `confidence`, `confidence_label`, `source`, `plant_id`, `thumb`; `total` |
+| `GET /api/v1/agro/history/{id}` | Полная сохранённая запись (диагноз + план) |
+| `DELETE /api/v1/agro/history/{id}` | Удалить одну запись |
+| `DELETE /api/v1/agro/history` | Очистить журнал |
+
+Ошибки: 404 — нет культуры/записи; 422 (`detail` по-русски) — нет фото/битый файл/слишком большое, неизвестный `kind`/болезнь, нет `name` для болезни/вредителя; 413 — тело больше 2 МБ. Погода берётся из кеша `WeatherRepository`; при отсутствии точки сада `plan.has_weather=false` и план строится по сезону с заметкой и кнопкой «Указать место сада».
 
 ## Протокол контроллера: `/api/device`
 

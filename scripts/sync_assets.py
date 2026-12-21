@@ -22,11 +22,28 @@ FRONTEND_SRC = ROOT / "frontend"
 ASSETS_DIR = ROOT / "android" / "app" / "src" / "main" / "assets"
 PLANTS_DST = ASSETS_DIR / "plants"
 WEB_DST = ASSETS_DIR / "web"
+AGRO_DST = ASSETS_DIR / "agro"
+AGRO_CROPS_NAME = "crops_ru.json"
 
 GROUP_IDS = {
-    "fruit_trees", "berry_plants", "vines", "vegetables",
+    "fruit_trees", "berry_plants", "southern_crops", "vines", "vegetables", "field_crops",
     "herbs", "ornamental_shrubs", "perennials", "annuals",
 }
+
+# Названия групп для ассета знаний агронома (agro/crops_ru.json).
+GROUP_NAMES = {
+    "fruit_trees": "Плодовые деревья",
+    "berry_plants": "Ягодные культуры",
+    "southern_crops": "Южные культуры",
+    "vines": "Лианы и виноград",
+    "vegetables": "Овощные культуры",
+    "field_crops": "Полевые культуры",
+    "herbs": "Зелень и пряные травы",
+    "ornamental_shrubs": "Декоративные кустарники",
+    "perennials": "Многолетние цветы",
+    "annuals": "Цветущие однолетники",
+}
+GROUP_ORDER = list(GROUP_NAMES)
 
 
 class SyncError(RuntimeError):
@@ -97,6 +114,66 @@ def build_plants_outputs() -> dict[str, bytes]:
     }
     outputs["index.json"] = (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return outputs
+
+
+def build_agro_crops_output() -> bytes:
+    """Знания агронома по всем культурам библиотеки (assets/agro/crops_ru.json).
+
+    Строится из тех же JSON растений, что и библиотека: карточка культуры, уход, подкормки,
+    сезонные работы, болезни/вредители с лечением и профилактикой + привязка к классам
+    фото-модели (photo_classes) для 14 распознаваемых культур.
+    """
+    sources = sorted(PLANTS_SRC.glob("*.json"), key=lambda p: p.name)
+    plants: list[dict] = []
+    for path in sources:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            plants.extend(data)
+    labels_by_plant: dict[str, list[str]] = {}
+    classes_path = AGRO_DST / "classes_ru.json"
+    if classes_path.is_file():
+        for c in json.loads(classes_path.read_text(encoding="utf-8")):
+            pid = c.get("plant_id")
+            if pid:
+                labels_by_plant.setdefault(pid, []).append(c["label"])
+
+    def issue(it: dict) -> dict:
+        return {
+            "name": it.get("name", ""),
+            "symptoms": it.get("symptoms", ""),
+            "treatment": list(it.get("treatment", [])),
+            "prevention": list(it.get("prevention", [])),
+            "photo": it.get("photo", ""),
+        }
+
+    def sort_key(p: dict) -> int:
+        g = p.get("group")
+        return GROUP_ORDER.index(g) if g in GROUP_ORDER else len(GROUP_ORDER)
+
+    crops = []
+    for p in sorted(plants, key=sort_key):
+        care = p.get("care", {})
+        crops.append({
+            "id": p.get("id", ""),
+            "name": p.get("name", ""),
+            "latin": p.get("latin", ""),
+            "group": p.get("group", ""),
+            "group_name": GROUP_NAMES.get(p.get("group", ""), p.get("group", "")),
+            "summary": p.get("summary", ""),
+            "photo_classes": labels_by_plant.get(p.get("id", ""), []),
+            "care": {
+                "watering": care.get("watering", ""),
+                "pruning": care.get("pruning", {"when_months": [], "how": ""}),
+                "mulching": care.get("mulching", ""),
+                "winterizing": care.get("winterizing", ""),
+            },
+            "feeding": list(care.get("fertilizing", [])),
+            "seasonal": list(p.get("seasonal", [])),
+            "diseases": [issue(x) for x in p.get("diseases", [])],
+            "pests": [issue(x) for x in p.get("pests", [])],
+        })
+    payload = {"format": "sadok-agro-crops/1", "total": len(crops), "crops": crops}
+    return (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
 def build_web_outputs() -> dict[str, bytes]:
@@ -175,15 +252,20 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plants = build_plants_outputs()
         web = build_web_outputs()
+        agro_crops = build_agro_crops_output()
     except SyncError as exc:
         print(f"Ошибка синхронизации ассетов: {exc}", file=sys.stderr)
         return 2
 
     groups = len([k for k in plants if k != "index.json"])
+    agro_path = AGRO_DST / AGRO_CROPS_NAME
+    agro_total = json.loads(agro_crops.decode("utf-8")).get("total", 0)
     if args.check:
         problems: list[str] = []
         check_outputs(PLANTS_DST, plants, "assets/plants", problems)
         check_outputs(WEB_DST, web, "assets/web", problems)
+        if not agro_path.is_file() or agro_path.read_bytes() != agro_crops:
+            problems.append(f"assets/agro/{AGRO_CROPS_NAME}: устарел или отсутствует")
         if problems:
             print("Ассеты не синхронизированы (запустите scripts/sync_assets.py):", file=sys.stderr)
             for line in problems[:30]:
@@ -191,14 +273,19 @@ def main(argv: list[str] | None = None) -> int:
             if len(problems) > 30:
                 print(f"  ... ещё {len(problems) - 30}", file=sys.stderr)
             return 1
-        print(f"Ассеты в синхроне: {groups} групп растений, {len(web)} файлов веб-зеркала")
+        print(f"Ассеты в синхроне: {groups} групп растений, {agro_total} культур в знаниях агронома, {len(web)} файлов веб-зеркала")
         return 0
 
     pw, pr = write_outputs(PLANTS_DST, plants)
     ww, wr = write_outputs(WEB_DST, web)
+    AGRO_DST.mkdir(parents=True, exist_ok=True)
+    agro_changed = not agro_path.is_file() or agro_path.read_bytes() != agro_crops
+    if agro_changed:
+        agro_path.write_bytes(agro_crops)
     print(
         f"Ассеты синхронизированы: растения — записано {pw}, удалено устаревших {pr}; "
-        f"web — записано {ww}, удалено устаревших {wr}"
+        f"web — записано {ww}, удалено устаревших {wr}; "
+        f"знания агронома — {agro_total} культур ({'обновлено' if agro_changed else 'без изменений'})"
     )
     return 0
 

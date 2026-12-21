@@ -1,5 +1,5 @@
 /* Service worker «Садок»: офлайн-оболочка PWA. API всегда идёт в сеть. */
-const CACHE = 'sadik-shell-v1.5.0';
+const CACHE = 'sadik-shell-v1.6.0';
 const SHELL = [
   '/',
   '/static/styles.css',

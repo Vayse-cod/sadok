@@ -33,6 +33,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Временные фото агронома из камеры (FileProvider, только свой cache-каталог) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name=".UpdateResultReceiver"
             android:exported="false" />
@@ -51,4 +62,15 @@
                 android:value="Локальный HTTP-сервер и планировщик автополива для контроллеров ESP32 в домашней Wi-Fi сети" />
         </service>
     </application>
+
+    <!-- Видимость камеры и системного выбора фото на Android 11+ (агроном: снимок растения) -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="image/*" />
+        </intent>
+    </queries>
 </manifest>

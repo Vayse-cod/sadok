@@ -1,6 +1,7 @@
 """Проверка полноты и качества библиотеки растений (JSON-данные)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -16,32 +17,56 @@ PHOTO_RE = re.compile(r"img/diseases/[a-z0-9_]+\.(jpg|jpeg|png|webp)")
 
 EXPECTED = {
     "fruit_trees": {
-        "apple", "pear", "cherry", "plum", "apricot", "peach", "quince", "cherry_plum",
-        "sweet_cherry", "walnut", "hazelnut", "sea_buckthorn", "viburnum", "dogwood"},
+        "almond", "apple", "apricot", "cherry", "cherry_felt", "cherry_plum", "chestnut", "dogwood",
+        "hazelnut", "irga", "medlar", "mulberry", "peach", "pear", "pecan", "pine_nut", "plum", "quince",
+        "rowan", "sea_buckthorn", "sweet_cherry", "viburnum", "walnut"
+    },
     "berry_plants": {
-        "blackcurrant", "redcurrant", "gooseberry", "raspberry", "blackberry", "honeysuckle",
-        "blueberry", "strawberry", "aronia", "elderberry", "gumi", "yoshta", "cranberry"},
+        "arctic_raspberry", "aronia", "blackberry", "blackcurrant", "blueberry", "cloudberry", "cranberry",
+        "elderberry", "golden_currant", "gooseberry", "gumi", "honeysuckle", "lingonberry", "raspberry",
+        "redcurrant", "rosehip", "strawberry", "yoshta"
+    },
+    "southern_crops": {
+        "feijoa", "fig", "lemon", "mandarin", "olive", "orange", "persimmon", "pomegranate", "ziziphus"
+    },
     "vines": {
-        "grapes", "clematis", "actinidia", "schisandra", "virginia_creeper", "campsis",
-        "wisteria", "ivy"},
+        "actinidia", "campsis", "clematis", "grapes", "ivy", "schisandra", "virginia_creeper", "wisteria"
+    },
     "vegetables": {
-        "tomato", "cucumber", "pepper", "eggplant", "zucchini", "potato", "carrot", "beet",
-        "cabbage", "onion", "garlic", "peas", "pumpkin", "beans", "radish", "turnip", "daikon",
-        "leek", "celery", "broccoli", "cauliflower", "corn", "asparagus", "rhubarb"},
+        "amaranth", "artichoke", "arugula", "asparagus", "beans", "beet", "broad_beans", "broccoli",
+        "brussels_sprouts", "cabbage", "carrot", "cauliflower", "celery", "celery_root", "chard",
+        "chicory_salad", "chili_pepper", "corn", "cucumber", "daikon", "eggplant", "garlic", "horseradish",
+        "jerusalem_artichoke", "kohlrabi", "leaf_mustard", "leek", "melon", "okra", "onion", "onion_batun",
+        "onion_shallot", "onion_slizun", "parsnip", "pattypan", "peanut", "peas", "peking_cabbage", "pepper",
+        "physalis", "potato", "pumpkin", "radish", "red_cabbage", "rhubarb", "savoy_cabbage", "sorrel",
+        "spinach", "swede", "sweet_potato", "tomato", "turnip", "watercress", "watermelon", "wild_garlic",
+        "zucchini"
+    },
+    "field_crops": {
+        "alfalfa", "barley", "brome", "buckwheat", "chickpea", "clover", "cocksfoot", "flax", "fodder_beet",
+        "hemp", "hops", "lentil", "meadow_fescue", "millet", "mung_bean", "oats", "phacelia", "rapeseed",
+        "rice", "rye", "ryegrass", "safflower", "sorghum", "soybean", "sudan_grass", "sugar_beet", "timothy",
+        "tobacco", "triticale", "vetch", "wheat", "white_lupin", "white_mustard"
+    },
     "herbs": {
-        "dill", "parsley", "basil", "mint", "thyme", "cilantro", "lettuce", "oregano", "sage",
-        "rosemary", "tarragon", "lovage", "chamomile"},
+        "basil", "borage", "caraway", "chamomile", "chervil", "cilantro", "dill", "fennel", "hyssop",
+        "lemon_balm", "lettuce", "lovage", "marjoram", "marshmallow", "milk_thistle", "mint", "motherwort",
+        "oregano", "parsley", "rosemary", "sage", "savory", "st_johns_wort", "tarragon", "thyme", "valerian",
+        "yarrow"
+    },
     "ornamental_shrubs": {
-        "rose", "hydrangea", "lilac", "spirea", "forsythia", "barberry", "rhododendron",
-        "thuja", "juniper", "boxwood", "weigela", "deutzia", "mock_orange", "cotoneaster",
-        "hawthorn", "magnolia", "derain", "physocarpus"},
+        "barberry", "boxwood", "cotoneaster", "derain", "deutzia", "forsythia", "hawthorn", "hydrangea",
+        "juniper", "lilac", "magnolia", "mock_orange", "physocarpus", "rhododendron", "rose", "spirea",
+        "thuja", "weigela"
+    },
     "perennials": {
-        "peony", "phlox", "iris", "hosta", "daylily", "astilbe", "echinacea", "lavender",
-        "chrysanthemum", "rudbeckia", "primula", "lily", "tulip", "delphinium", "lupin",
-        "heuchera"},
+        "astilbe", "chrysanthemum", "daylily", "delphinium", "echinacea", "heuchera", "hosta", "iris",
+        "lavender", "lily", "lupin", "peony", "phlox", "primula", "rudbeckia", "tulip"
+    },
     "annuals": {
-        "petunia", "marigolds", "zinnia", "calendula", "nasturtium", "pelargonium",
-        "sunflower", "sweet_pea", "lobelia", "begonia", "alyssum", "cosmos"},
+        "alyssum", "begonia", "calendula", "cosmos", "lobelia", "marigolds", "nasturtium", "pelargonium",
+        "petunia", "sunflower", "sweet_pea", "zinnia"
+    },
 }
 TOTAL = sum(len(v) for v in EXPECTED.values())
 BAD_WORDS = ("lorem", "todo", "tbd", "заглушка", "пример текста")
@@ -57,7 +82,7 @@ def _months(v):
 
 def test_library_loads_without_errors(library):
     assert library.errors == []
-    assert len(library.plants) == TOTAL == 118
+    assert len(library.plants) == TOTAL == 220
     for group, ids in EXPECTED.items():
         actual = {pid for pid, p in library.plants.items() if p["group"] == group}
         assert actual == ids, f"группа {group}: {sorted(actual ^ ids)}"
@@ -209,7 +234,7 @@ def test_every_disease_and_pest_has_photo(library):
             problems.append(f"файл {photo} не указан в CREDITS.md")
     assert problems == [], "Не у всех болезней/вредителей есть фото:\n" + "\n".join(problems[:60])
     assert total == sum(len(p.get("diseases") or []) + len(p.get("pests") or []) for p in library.plants.values())
-    assert total >= 834, f"ожидалось не меньше 834 позиций, получено {total}"
+    assert total >= 1493, f"ожидалось не меньше 1493 позиций, получено {total}"
     assert len(used_files) >= 50, f"слишком мало уникальных фото: {len(used_files)}"
 
 
@@ -224,17 +249,24 @@ def _walk_strings(obj):
             yield from _walk_strings(v)
 
 
+# Аудит доступности препаратов в рознице РФ (19.12.2026, pesticidy.ru + letto.ru):
+# недоступные/незарегистрированные препараты — общий стоп-лист для библиотеки и агронома.
+UNAVAILABLE_PRODUCT_PATTERNS = [
+    r"Каратэ", r"Актеллик", r"Фалькон", r"Свитч", r"Санмайт", r"Неорон", r"Фундазол", r"Строби(?!л)",
+    r"Децис(?:\s+Профи)?", r"Ридомил", r"Топсин-?М", r"Калипсо", r"Маса(?:й|ем|я|ю|е)(?![а-яё])",
+    r"Акарин", r"Антихлороз", r"Гром-2(?!М)", r"Гроза(?!-6)", r"Грозы", r"Слизнеед(?!\s+Нео)",
+    r"Профилактин(?!\s+Био)", r"Бактофит", r"(?<!Дачник )Максим(?! Дачник)", r"(?<![а-яё])Гром(?![а-яё]|-2М)",
+    r"Базудин", r"Тилт", r"Консенто(?! Топ)", r"Круйзер", r"Акробат", r"Боверин", r"Акарой", r"Моспилан",
+    r"Стоп-Улитка", r"беномил", r"ТМТД",
+]
+
+AGRO_DIR = ROOT / "android" / "app" / "src" / "main" / "assets" / "agro"
+
+
 def test_recommendations_exclude_unavailable_products(library):
     """Аудит доступности препаратов в рознице РФ (19.12.2026, pesticidy.ru + letto.ru):
     недоступные/незарегистрированные заменены на проверенные доступные ана­логи, старых названий в текстах нет."""
-    forbidden = [
-        r"Каратэ", r"Актеллик", r"Фалькон", r"Свитч", r"Санмайт", r"Неорон", r"Фундазол", r"Строби(?!л)",
-        r"Децис(?:\s+Профи)?", r"Ридомил", r"Топсин-?М", r"Калипсо", r"Маса(?:й|ем|я|ю|е)(?![а-яё])",
-        r"Акарин", r"Антихлороз", r"Гром-2(?!М)", r"Гроза(?!-6)", r"Грозы", r"Слизнеед(?!\s+Нео)",
-        r"Профилактин(?!\s+Био)", r"Бактофит", r"(?<!Дачник )Максим(?! Дачник)", r"(?<![а-яё])Гром(?![а-яё]|-2М)",
-        r"Базудин", r"Тилт", r"Консенто(?! Топ)", r"Круйзер", r"Акробат", r"Боверин", r"Акарой", r"Моспилан",
-        r"Стоп-Улитка", r"беномил", r"ТМТД",
-    ]
+    forbidden = UNAVAILABLE_PRODUCT_PATTERNS
     bad: list[str] = []
     all_text: list[str] = []
     for pid, p in library.plants.items():
@@ -302,3 +334,124 @@ def test_android_assets_are_in_sync():
         "Android-ассеты не синхронизированы — запустите scripts/sync_assets.py\n"
         + proc.stdout + proc.stderr
     )
+
+
+_AGRO_PROTECTION_RE = re.compile(
+    r"(?<![А-Яа-яЁё])(?:Фитоверм|Актар|Танрек|Биотлин|Битоксибациллин|Лепидоцид|Фуфанон-Нова|Кинмикс|"
+    r"Алатар|Абига-Пик|ХОМ|Ордан|Ревус|Профит Голд|Раёк|Раек|Скор|Топаз|Хорус|Тиовит Джет|"
+    r"Превикур Энерджи|Фитоспорин-М|Алирин-Б|Гамаир|Трихоцин|Глиокладин|Фитолавин|Гроза-6|"
+    r"Слизнеед Нео|Профилактин Био|Бордоск|Купорос)"
+    r"(?:а|я|у|ю|ой|ей|ою|ею|ом|ем|ый|им|ым|ого|ому|ая|ую|ое|ые|ых|ыми|ы|и|е|й|ь)?(?![А-Яа-яЁё])",
+    re.IGNORECASE,
+)
+
+
+def _agro_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _agro_strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _agro_strings(v)
+
+
+def test_agronomist_asset_is_offline_free_and_retail_safe(library):
+    """Встроенный агроном: 38 классов PlantVillage, справочник на русском, модель Apache-2.0
+    с закреплённым SHA-256, только доступные в рознице РФ препараты (аудит 19.12.2026)."""
+    labels = [l.strip() for l in (AGRO_DIR / "plantvillage_labels.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+    classes = json.loads((AGRO_DIR / "classes_ru.json").read_text(encoding="utf-8"))
+    assert len(labels) == len(classes) == 38, "ожидается 38 классов PlantVillage"
+    assert [c["label"] for c in classes] == labels, "порядок классов должен совпадать с выходом модели"
+    required = {"label", "crop", "crop_latin", "plant_id", "condition", "kind", "summary", "symptoms",
+                "treatment", "prevention", "fertilizing", "library_aliases"}
+    kinds = {"healthy": 0, "disease": 0, "pest": 0}
+    crops = set()
+    for c in classes:
+        assert set(c) == required, f"{c.get('label')}: неверный набор ключей {sorted(set(c) ^ required)}"
+        assert c["kind"] in kinds, c["label"]
+        kinds[c["kind"]] += 1
+        crops.add(c["crop"])
+        assert c["crop"] and c["crop_latin"] and c["condition"], c["label"]
+        assert len(c["summary"]) >= 60 and len(c["symptoms"]) >= 40, c["label"]
+        assert 2 <= len(c["treatment"]) <= 6 and len(c["prevention"]) >= 2 and len(c["fertilizing"]) >= 1, c["label"]
+        assert all(len(t) >= 25 for t in c["treatment"]), c["label"]
+        assert all(len(p) >= 18 for p in c["prevention"]), c["label"]
+        assert all(len(f) >= 20 for f in c["fertilizing"]), c["label"]
+        if c["plant_id"] is not None:
+            assert library.get(c["plant_id"]) is not None, f"{c['label']}: нет культуры {c['plant_id']} в библиотеке"
+        if c["kind"] == "healthy":
+            assert c["library_aliases"] == [], c["label"]
+        else:
+            assert c["library_aliases"], c["label"]
+            assert all(a == a.lower() for a in c["library_aliases"]), c["label"]
+    assert kinds == {"healthy": 12, "disease": 25, "pest": 1}, kinds
+    assert len(crops) == 14, sorted(crops)
+
+    # Стоп-лист недоступных препаратов — как для библиотеки (общий аудит розницы РФ)
+    bad: list[str] = []
+    for c in classes:
+        for s in _agro_strings(c):
+            for pat in UNAVAILABLE_PRODUCT_PATTERNS:
+                for m in re.finditer(pat, s):
+                    bad.append(f"{c['label']}: {m.group(0)!r} — {s[:70]}…")
+    assert bad == [], "В справочнике агронома недоступные в РФ препараты:\n" + "\n".join(bad[:30])
+
+    # Любое упоминание препарата защиты в лечении — со ссылкой на инструкцию производителя
+    for c in classes:
+        for t in c["treatment"]:
+            if _AGRO_PROTECTION_RE.search(t):
+                assert "по инструкции" in t.lower(), f"{c['label']}: нет «по инструкции» в «{t}»"
+
+    # Модель закреплена по SHA-256, лицензия и атрибуция на месте (Apache-2.0)
+    model = AGRO_DIR / "plantvillage.tflite"
+    assert model.is_file() and model.stat().st_size == 6_498_416
+    assert hashlib.sha256(model.read_bytes()).hexdigest() == "83e44b045d601f9c8e878b89347570a1500a3adac164586cb3b8bdff54aded6e"
+    notice = (AGRO_DIR / "NOTICE.txt").read_text(encoding="utf-8")
+    assert "PlantVillage" in notice and "Apache" in notice and "Rishit Dagli" in notice
+    assert "Apache License" in (AGRO_DIR / "LICENSE-Apache-2.0.txt").read_text(encoding="utf-8")
+
+
+def test_agronomist_knows_every_library_culture_and_new_groups(library):
+    """Знания агронома (agro/crops_ru.json) покрывают ВСЕ культуры библиотеки, включая полевые и южные,
+    и не содержат недоступных в рознице РФ препаратов."""
+    asset = AGRO_DIR / "crops_ru.json"
+    data = json.loads(asset.read_text(encoding="utf-8"))
+    crops = data["crops"]
+    assert data["total"] == len(crops) == len(library.plants) == 220
+    assert {c["id"] for c in crops} == set(library.plants), "crops_ru.json и библиотека разошлись по составу"
+    # Новые группы и представители «всех культур России»
+    groups = {g["id"] for g in library.groups()}
+    assert {"southern_crops", "field_crops"} <= groups
+    by_id = {c["id"]: c for c in crops}
+    for pid in ("watermelon", "melon", "peking_cabbage", "spinach", "sweet_potato", "arugula",
+                "fennel", "lemon_balm", "mulberry", "almond", "pine_nut", "persimmon", "fig",
+                "lemon", "mandarin", "feijoa", "lingonberry", "cloudberry", "wheat", "barley",
+                "oats", "buckwheat", "rice", "soybean", "chickpea", "lentil", "rapeseed", "flax",
+                "sugar_beet", "tobacco", "hops", "clover", "alfalfa", "phacelia", "white_mustard"):
+        assert pid in by_id, f"нет культуры {pid}"
+        assert by_id[pid]["group"] in ("vegetables", "herbs", "fruit_trees", "berry_plants", "southern_crops", "field_crops")
+    assert by_id["lemon"]["group"] == "southern_crops" and by_id["wheat"]["group"] == "field_crops"
+    assert len({c["group"] for c in crops}) == 10
+
+    bad: list[str] = []
+    for c in crops:
+        pid = c["id"]
+        assert c["name"] and c["latin"] and c["summary"] and c["group_name"], pid
+        assert len(c["feeding"]) >= 3 and c["seasonal"] and c["care"]["watering"], pid
+        assert len(c["diseases"]) >= 3 and len(c["pests"]) >= 3, pid
+        for it in c["diseases"] + c["pests"]:
+            assert it["name"] and it["symptoms"] and it["treatment"] and it["prevention"] and it["photo"], (pid, it.get("name"))
+            assert (ROOT / "frontend" / it["photo"]).is_file(), (pid, it["photo"])
+            for s in [it["name"], it["symptoms"], *it["treatment"], *it["prevention"]]:
+                for pat in UNAVAILABLE_PRODUCT_PATTERNS:
+                    for m in re.finditer(pat, s):
+                        bad.append(f"{pid}/{it['name']}: {m.group(0)!r} — {s[:60]}…")
+                if _AGRO_PROTECTION_RE.search(s) and "инструкц" not in s.lower():
+                    bad.append(f"{pid}/{it['name']}: препарат без «по инструкции» — {s[:60]}…")
+    assert bad == [], "Проблемы в знаниях агронома:\n" + "\n".join(bad[:30])
+    # Связь с фото-моделью: ровно 14 культур / 38 классов
+    with_model = [c for c in crops if c["photo_classes"]]
+    assert len(with_model) == 14 and sum(len(c["photo_classes"]) for c in with_model) == 38
+    assert "Tomato___Late_blight" in by_id["tomato"]["photo_classes"]

@@ -25,6 +25,12 @@ class Engine(val context: Context) {
     val library = PlantLibrary(context.assets, gson)
     val weatherRepo = WeatherRepository(store, gson)
 
+    /** Бесплатный офлайн-агроном: on-device LiteRT-модель (создаётся лениво, при первом фото). */
+    val agroDiagnoser: AgroDiagnoser by lazy { AgroDiagnoser(context) }
+
+    /** Знания агронома по всем культурам библиотеки (болезни, вредители, уход, подкормки, сезон). */
+    val agroCropBase: AgroCropBase by lazy { AgroCropBase(context) }
+
     /** Блокировка сериализует такты планировщика, ручные команды и операции с БД. */
     val lock = Any()
 

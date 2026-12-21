@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Временные снимки для агронома (камера → FileProvider → WebView → on-device модель) -->
+    <cache-path name="agro_camera" path="agro_camera/" />
+</paths>

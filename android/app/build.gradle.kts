@@ -68,5 +68,9 @@ android {
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
+    // Офлайн-агроном: LiteRT (runtime TFLite-модели PlantVillage на устройстве, без сети и ключей API)
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
+    // FileProvider для снимка с камеры (агроном)
+    implementation("androidx.core:core-ktx:1.15.0")
     testImplementation("junit:junit:4.13.2")
 }
